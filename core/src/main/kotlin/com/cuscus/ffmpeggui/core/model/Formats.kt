@@ -97,6 +97,8 @@ enum class Resolution(val height: Int) {
     P480(480),
     P720(720),
     P1080(1080),
+    /** Full HD for vertical (9:16) videos: 1080 x 1920. */
+    P1920(1920),
     ORIGINAL(-1),
 }
 

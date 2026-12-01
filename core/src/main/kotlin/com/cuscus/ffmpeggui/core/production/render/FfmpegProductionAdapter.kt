@@ -39,9 +39,10 @@ fun interface FfmpegProductionRunner {
 /**
  * Adapts the mature ConversionEngine to the multi-engine production contract.
  *
- * This adapter currently supports sequential VIDEO layers plus independent
- * AUDIO layers. It does not claim support for overlays, audio-only tracks, 3D,
- * or composition layers until the platform mapper can preserve those semantics.
+ * It renders a FIKRADO story: a main track of VIDEO clips and IMAGE stills
+ * played in sequence, with independent AUDIO layers (voice-over, music) and
+ * TEXT layers (titles, captions) on the output clock. It does not claim support
+ * for shapes, 3D or composition layers.
  */
 class FfmpegProductionAdapter(
     private val runner: FfmpegProductionRunner,
@@ -51,7 +52,7 @@ class FfmpegProductionAdapter(
     override val id: EngineId = ENGINE_ID
 
     override fun capabilities(): EngineCapabilities = EngineCapabilities(
-        supportedLayerKinds = setOf(com.cuscus.ffmpeggui.core.production.model.LayerKind.VIDEO, com.cuscus.ffmpeggui.core.production.model.LayerKind.AUDIO),
+        supportedLayerKinds = SUPPORTED_LAYER_KINDS,
         supportedCodecs = setOf("h264", "aac"),
         supportsAlpha = false,
         supportsAudio = true,
@@ -71,15 +72,13 @@ class FfmpegProductionAdapter(
         if (scene.layers.isEmpty()) {
             return listOf(RenderIssue("empty_scene", "scenes[${scene.id.value}].layers", "The selected scene has no layers."))
         }
-        val unsupported = scene.layers.filter {
-            it.kind != com.cuscus.ffmpeggui.core.production.model.LayerKind.VIDEO && it.kind != com.cuscus.ffmpeggui.core.production.model.LayerKind.AUDIO
-        }
+        val unsupported = scene.layers.filter { it.kind !in SUPPORTED_LAYER_KINDS }
         if (unsupported.isNotEmpty()) {
             return unsupported.map { layer ->
                 RenderIssue(
                     "unsupported_layer_kind",
                     "scenes[${scene.id.value}].layers[${layer.id.value}]",
-                    "FFmpeg MVP cannot yet translate ${layer.kind} layers."
+                    "The FFmpeg engine cannot yet render ${layer.kind} layers."
                 )
             }
         }
@@ -132,5 +131,12 @@ class FfmpegProductionAdapter(
 
     companion object {
         val ENGINE_ID = EngineId("ffmpeg")
+
+        val SUPPORTED_LAYER_KINDS = setOf(
+            com.cuscus.ffmpeggui.core.production.model.LayerKind.VIDEO,
+            com.cuscus.ffmpeggui.core.production.model.LayerKind.IMAGE,
+            com.cuscus.ffmpeggui.core.production.model.LayerKind.AUDIO,
+            com.cuscus.ffmpeggui.core.production.model.LayerKind.TEXT,
+        )
     }
 }

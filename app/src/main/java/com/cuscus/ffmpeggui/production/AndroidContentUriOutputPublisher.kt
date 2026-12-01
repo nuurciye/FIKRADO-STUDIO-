@@ -56,6 +56,8 @@ class AndroidContentUriOutputPublisher(
                     "Output copy was incomplete or the source changed: copied $copied of $expectedBytes bytes."
                 )
             }
+            // The private copy was only a staging file: the user's file is the published one.
+            runCatching { source.delete() }
             destination.toString()
         }
 }

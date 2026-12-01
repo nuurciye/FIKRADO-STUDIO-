@@ -27,7 +27,7 @@ class FfmpegProductionAdapterTest {
         )
     }
 
-    @Test fun advertisesSupportedVideoAndAudioLayerCapabilities() {
+    @Test fun advertisesSupportedStoryLayerCapabilities() {
         val adapter = FfmpegProductionAdapter(
             runner = FfmpegProductionRunner { _, _ -> error("Runner must not be called.") },
             jobFactory = FfmpegProductionJobFactory { FfmpegJobPreparation(issues = listOf(
@@ -35,7 +35,10 @@ class FfmpegProductionAdapterTest {
             )) },
         )
 
-        assertEquals(setOf(LayerKind.VIDEO, LayerKind.AUDIO), adapter.capabilities().supportedLayerKinds)
+        assertEquals(
+            setOf(LayerKind.VIDEO, LayerKind.IMAGE, LayerKind.AUDIO, LayerKind.TEXT),
+            adapter.capabilities().supportedLayerKinds,
+        )
         assertTrue(adapter.capabilities().supportsAudio)
         assertTrue(adapter.capabilities().supportsCancellation)
     }
@@ -52,7 +55,7 @@ class FfmpegProductionAdapterTest {
             },
         )
 
-        val issues = adapter.validate(request(LayerKind.TEXT))
+        val issues = adapter.validate(request(LayerKind.THREE_D))
 
         assertEquals("unsupported_layer_kind", issues.single().code)
         assertEquals(0, mapperCalls)

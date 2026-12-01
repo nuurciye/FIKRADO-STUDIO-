@@ -44,13 +44,14 @@ private val StudioMuted = Color(0xFF9BA9BA)
 @Composable
 fun ProductionStudioScreen(
     projects: List<ProductionProject>,
-    onCreate: (String, ProductionProfile) -> Unit,
+    onCreate: (name: String, profile: ProductionProfile, width: Int, height: Int) -> Unit,
     onOpen: (ProductionProject) -> Unit,
     onDelete: (ProductionProject) -> Unit,
     onBack: () -> Unit,
 ) {
     var projectName by remember { mutableStateOf("") }
     var profile by remember { mutableStateOf(ProductionProfile.DOCUMENTARY) }
+    var frame by remember { mutableStateOf(STUDIO_FRAMES.first()) }
     val profiles = listOf(
         ProductionProfile.DOCUMENTARY, ProductionProfile.ADVERTISING,
         ProductionProfile.SOCIAL_MEDIA, ProductionProfile.THREE_D,
@@ -121,8 +122,21 @@ fun ProductionStudioScreen(
                             )
                         }
                     }
+                    Text("VIDEO SHAPE", color = StudioMuted, style = MaterialTheme.typography.labelSmall)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        STUDIO_FRAMES.forEach { item ->
+                            FilterChip(
+                                selected = frame == item,
+                                onClick = { frame = item },
+                                label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
                     Button(
-                        onClick = { onCreate(projectName.trim(), profile); projectName = "" },
+                        onClick = { onCreate(projectName.trim(), profile, frame.width, frame.height); projectName = "" },
                         enabled = projectName.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                         shape = RoundedCornerShape(15.dp),
@@ -173,7 +187,7 @@ fun ProductionStudioScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(project.name, color = StudioCream, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "${project.profile.name.replace('_', ' ')}  ·  ${project.scenes.size} scenes  ·  ${project.assets.size} assets",
+                                "${project.profile.name.replace('_', ' ')}  ·  ${project.settings.width}×${project.settings.height}  ·  ${project.assets.size} files",
                                 color = StudioMuted, style = MaterialTheme.typography.bodySmall,
                             )
                             Text("OPEN PROJECT  →", color = StudioGold, style = MaterialTheme.typography.labelSmall)
@@ -189,3 +203,12 @@ fun ProductionStudioScreen(
         }
     }
 }
+
+/** The shapes a new production can have; each maps to an exact export size. */
+private data class StudioFrame(val label: String, val width: Int, val height: Int)
+
+private val STUDIO_FRAMES = listOf(
+    StudioFrame("VERTICAL 9:16", 1080, 1920),
+    StudioFrame("WIDE 16:9", 1920, 1080),
+    StudioFrame("SQUARE 1:1", 1080, 1080),
+)

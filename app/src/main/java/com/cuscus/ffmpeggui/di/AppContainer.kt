@@ -213,7 +213,14 @@ class AppContainer(
      */
     fun productionEngineRegistry(
         jobFactory: com.cuscus.ffmpeggui.core.production.render.FfmpegProductionJobFactory =
-            AndroidFfmpegProductionJobFactory(mediaProbe),
+            AndroidFfmpegProductionJobFactory(
+                mediaProbe = mediaProbe,
+                stillMaker = stillMaker,
+                hardwareEncoder = {
+                    if (settingsRepository.current.hardwareVideo) hardwareCalibration.knownEncoder() else null
+                },
+                cpuSpeed = { settingsRepository.current.cpuSpeed },
+            ),
     ): com.cuscus.ffmpeggui.core.production.render.EngineRegistry {
         val adapter = com.cuscus.ffmpeggui.core.production.render.FfmpegProductionAdapter(
             runner = com.cuscus.ffmpeggui.core.production.render.FfmpegProductionRunner { job, onEvent ->
@@ -223,6 +230,17 @@ class AppContainer(
             outputPublisher = com.cuscus.ffmpeggui.production.AndroidContentUriOutputPublisher(appContext.contentResolver),
         )
         return com.cuscus.ffmpeggui.core.production.render.EngineRegistry(listOf(adapter))
+    }
+
+    /**
+     * Renders FIKRADO productions to finished MP4 files, one at a time, in the
+     * background of the app process (see ProductionExportController).
+     */
+    val productionExports: com.cuscus.ffmpeggui.production.ProductionExportController by lazy {
+        com.cuscus.ffmpeggui.production.ProductionExportController(
+            registry = productionEngineRegistry(),
+            store = productionRenderJobStore,
+        )
     }
 
     /**

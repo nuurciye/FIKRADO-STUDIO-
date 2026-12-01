@@ -113,6 +113,7 @@ private object RenderJobStoreJson {
                 put("videoCodec", job.plan.output.videoCodec)
                 put("audioCodec", job.plan.output.audioCodec)
                 put("outputUri", job.plan.output.outputUri)
+                put("options", Json.Obj(job.plan.output.options.mapValues { Json.Str(it.value) }))
             })
         })
         put("snapshot", jsonObject {
@@ -150,6 +151,7 @@ private object RenderJobStoreJson {
                 videoCodec = output.optionalString("videoCodec"),
                 audioCodec = output.optionalString("audioCodec"),
                 outputUri = output.requiredString("outputUri"),
+                options = output.optionalStringMap("options"),
             ),
         )
         val s = root.requiredObject("snapshot")
@@ -188,6 +190,14 @@ private object RenderJobStoreJson {
         null, Json.Null -> null
         is Json.Str -> value.value
         else -> throw IllegalArgumentException("Invalid string: $key")
+    }
+    /** A string map written by newer versions; absent in jobs stored before it existed. */
+    private fun Json.Obj.optionalStringMap(key: String): Map<String, String> = when (val value = this[key]) {
+        null, Json.Null -> emptyMap()
+        is Json.Obj -> value.fields.mapValues { (name, item) ->
+            (item as? Json.Str)?.value ?: throw IllegalArgumentException("$key.$name must be a string")
+        }
+        else -> throw IllegalArgumentException("Invalid object: $key")
     }
     private fun Json.Obj.requiredLong(key: String) =
         (this[key] as? Json.Num)?.text?.toLongOrNull()

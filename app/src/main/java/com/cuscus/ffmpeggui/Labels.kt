@@ -58,6 +58,7 @@ val Resolution.labelRes: Int
         Resolution.P480 -> R.string.resolution_480p
         Resolution.P720 -> R.string.resolution_720p
         Resolution.P1080 -> R.string.resolution_1080p
+        Resolution.P1920 -> R.string.resolution_1920p
         Resolution.ORIGINAL -> R.string.resolution_original
     }
 

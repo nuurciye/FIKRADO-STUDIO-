@@ -286,4 +286,156 @@ class AndroidFfmpegProductionJobFactoryTest {
         assertEquals("output_publish_failed", result.errorCode)
         assertEquals("Destination is read-only.", result.errorMessage)
     }
+
+    // --- FIKRADO story export: pictures, titles, sound mix, vertical frame ---
+
+    private val stillMaker = object : com.cuscus.ffmpeggui.core.engine.StillMaker {
+        override fun importPicture(sourceUri: String): String? =
+            if (sourceUri.contains("broken")) null else "file:///cache/still-" + sourceUri.substringAfterLast('/') + ".png"
+        override fun captureFrame(sourceUri: String, positionMs: Long): String? = null
+    }
+
+    private fun storyFactory() = AndroidFfmpegProductionJobFactory(
+        mediaProbe = object : MediaProbe {
+            override fun describe(sourceUri: String): MediaInfo? = when {
+                sourceUri.startsWith("file:///cache/still-") -> MediaInfo.of(
+                    durationMs = 0, isVideo = true, width = 1200, height = 1600,
+                    fileSizeBytes = 100_000, hasAudio = false, isStill = true,
+                )
+                sourceUri == "content://media/video/1" -> MediaInfo.of(
+                    durationMs = 5_000, isVideo = true, width = 1920, height = 1080,
+                    fileSizeBytes = 1_000_000, hasAudio = true, frameRate = 30f,
+                )
+                sourceUri == "content://media/audio/voice" -> MediaInfo.of(
+                    durationMs = 20_000, isVideo = false, width = 0, height = 0,
+                    fileSizeBytes = 300_000, hasAudio = true,
+                )
+                else -> null
+            }
+            override fun durationMs(sourceUri: String): Long = describe(sourceUri)?.durationMs ?: 0L
+            override fun displayName(sourceUri: String): String? = null
+        },
+        stillMaker = stillMaker,
+    )
+
+    private val photoId = AssetId("photo-1")
+    private val voiceId = AssetId("voice-1")
+    private val storyAssets = listOf(
+        ProductionAsset(assetId, AssetKind.VIDEO, "content://media/video/1", "clip.mp4", durationMs = 5_000),
+        ProductionAsset(photoId, AssetKind.IMAGE, "content://media/image/7", "photo.jpg"),
+        ProductionAsset(voiceId, AssetKind.AUDIO, "content://media/audio/voice", "voice.m4a", durationMs = 20_000),
+    )
+    private val verticalOutput = RenderOutputSpec(1080, 1920, 30, 1, "mp4", "h264", "aac", "content://output/1")
+
+    @Test fun rendersPicturesAsStillsWithMovementBetweenVideoClips() = runBlocking {
+        val layers = listOf(
+            ProductionLayer(LayerId("photo-a"), LayerKind.IMAGE, 0, 4_000, photoId),
+            ProductionLayer(LayerId("clip"), LayerKind.VIDEO, 4_000, 5_000, assetId),
+            ProductionLayer(LayerId("photo-b"), LayerKind.IMAGE, 9_000, 3_000, photoId),
+        )
+        val prepared = storyFactory().prepare(request(
+            layers = layers, assets = storyAssets, sceneDurationMs = 12_000, output = verticalOutput,
+        ))
+        assertTrue(prepared.issues.toString(), prepared.issues.isEmpty())
+        val job = requireNotNull(prepared.job)
+        // The picture is made into one still, reused by both picture clips.
+        assertEquals(listOf("file:///cache/still-7.png", "content://media/video/1"), job.sources.inputs.map { it.uri })
+        assertEquals(listOf(true, false), job.request.sources.map { it.isStill })
+        assertEquals(listOf(0, 1, 0), job.request.segments.map { it.source })
+        assertEquals(listOf(4_000L, 5_000L, 3_000L), job.request.segments.map { it.durationMs })
+        // Stills alternate between a slow zoom in and out unless a movement was chosen.
+        assertEquals(
+            listOf(com.cuscus.ffmpeggui.core.model.MotionKind.ZOOM_IN, null, com.cuscus.ffmpeggui.core.model.MotionKind.ZOOM_OUT),
+            job.request.segments.map { it.effects.motion?.kind },
+        )
+        assertEquals(com.cuscus.ffmpeggui.core.model.CanvasRatio.PORTRAIT_9_16, job.request.canvas)
+        assertEquals(com.cuscus.ffmpeggui.core.model.Resolution.P1920, job.request.encoding.resolution)
+        assertEquals(com.cuscus.ffmpeggui.core.model.CanvasFit.FILL, job.request.canvasFit)
+        // The wide clip is cut to the tall frame's shape around its middle; the 3:4 still too.
+        val wideCrop = requireNotNull(job.request.segments[1].effects.crop)
+        assertEquals(0.3164f, wideCrop.width, 0.001f)
+        assertEquals((1f - wideCrop.width) / 2f, wideCrop.left, 0.0001f)
+        assertEquals(1f, wideCrop.height)
+        assertEquals(0.75f, requireNotNull(job.request.segments[0].effects.crop).width, 0.001f)
+    }
+
+    @Test fun rendersTitlesAndVoiceOverOnTheOutputClockAndCutsThemAtTheVideoEnd() = runBlocking {
+        val layers = listOf(
+            ProductionLayer(LayerId("clip"), LayerKind.VIDEO, 0, 5_000, assetId),
+            ProductionLayer(
+                LayerId("voice"), LayerKind.AUDIO, 500, 8_000, voiceId,
+                properties = mapOf("sourceStartMs" to "0", "sourceEndMs" to "8000", "volume" to "1.5", "fadeOutMs" to "1000"),
+            ),
+            com.cuscus.ffmpeggui.core.production.timeline.ProductionStoryTrack.textLayer(
+                "title", "Taariikhda lacagta iyo sida ay u bilaabatay", startMs = 1_000, durationMs = 6_000,
+                position = "top",
+            ),
+            com.cuscus.ffmpeggui.core.production.timeline.ProductionStoryTrack.textLayer(
+                "late", "Never seen", startMs = 6_000, durationMs = 2_000,
+            ),
+        )
+        val prepared = storyFactory().prepare(request(
+            layers = layers, assets = storyAssets, sceneDurationMs = 8_500, output = verticalOutput,
+        ))
+        assertTrue(prepared.issues.toString(), prepared.issues.isEmpty())
+        val job = requireNotNull(prepared.job)
+        val sound = job.request.sounds.single()
+        assertEquals(500L, sound.startMs)
+        assertEquals(1.5f, sound.volume)
+        assertEquals(1f, sound.fadeOutSeconds)
+        val caption = job.request.textOverlays.single()
+        assertEquals(1_000L, caption.startMs)
+        assertEquals(5_000L, caption.endMs)
+        assertEquals(null, caption.clipId)
+        assertEquals(0.1f, caption.y)
+        assertTrue(caption.text, caption.text.contains("\n"))
+        assertTrue(caption.look.box)
+        assertTrue(job.request.normalizeAudio)
+        assertTrue(job.request.effects.fadeInSeconds > 0f)
+    }
+
+    @Test fun exportOptionsTurnOffFadesLevellingAndClipSound() = runBlocking {
+        val options = ProductionExportOptions(fillFrame = false, fades = false, levelSound = false, clipSound = false)
+        val prepared = storyFactory().prepare(request(
+            assets = storyAssets,
+            output = verticalOutput.copy(options = options.toMap()),
+        ))
+        assertTrue(prepared.issues.toString(), prepared.issues.isEmpty())
+        val job = requireNotNull(prepared.job)
+        assertEquals(com.cuscus.ffmpeggui.core.model.CanvasFit.FIT, job.request.canvasFit)
+        assertEquals(0f, job.request.effects.fadeInSeconds)
+        assertFalse(job.request.normalizeAudio)
+        assertTrue(job.request.segments.single().effects.muted)
+    }
+
+    @Test fun reportsAnUnreadablePicture() = runBlocking {
+        val broken = ProductionAsset(photoId, AssetKind.IMAGE, "content://media/image/broken", "bad.jpg")
+        val prepared = storyFactory().prepare(request(
+            layer = ProductionLayer(LayerId("photo"), LayerKind.IMAGE, 0, 5_000, photoId),
+            assets = listOf(broken),
+        ))
+        assertEquals("image_unreadable", prepared.issues.single().code)
+    }
+
+    @Test fun reportsAPictureWhenNoStillMakerIsAvailable() = runBlocking {
+        val prepared = factory().prepare(request(
+            layer = ProductionLayer(LayerId("photo"), LayerKind.IMAGE, 0, 5_000, photoId),
+            assets = storyAssets,
+        ))
+        assertEquals("image_import_unavailable", prepared.issues.single().code)
+    }
+
+    @Test fun rejectsAnEmptyTitle() = runBlocking {
+        val layers = listOf(
+            ProductionLayer(LayerId("clip"), LayerKind.VIDEO, 0, 5_000, assetId),
+            com.cuscus.ffmpeggui.core.production.timeline.ProductionStoryTrack.textLayer("t", " ", startMs = 0, durationMs = 2_000),
+        )
+        val prepared = storyFactory().prepare(request(layers = layers, assets = storyAssets))
+        assertEquals("empty_text_layer", prepared.issues.single().code)
+    }
+
+    @Test fun wrapsLongCaptionsAtSpaces() {
+        assertEquals("one two\nthree", AndroidFfmpegProductionJobFactory.wrap("one two three", 8))
+        assertEquals("abcdefgh\nij", AndroidFfmpegProductionJobFactory.wrap("abcdefghij", 8))
+    }
 }

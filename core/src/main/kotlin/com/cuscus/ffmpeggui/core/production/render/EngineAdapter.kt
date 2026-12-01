@@ -37,6 +37,11 @@ data class RenderOutputSpec(
     val videoCodec: String? = null,
     val audioCodec: String? = null,
     val outputUri: String,
+    /**
+     * Engine-neutral finishing choices (see ProductionExportOptions): how the
+     * picture meets the frame, fades, loudness levelling. Plain data only.
+     */
+    val options: Map<String, String> = emptyMap(),
 )
 
 data class RenderIssue(
