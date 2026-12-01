@@ -388,7 +388,12 @@ class MainActivity : ComponentActivity() {
                     // The welcome on the very first launch; a file opened from another app goes first.
                     val startRoute = remember {
                         val opening = savedInstanceState == null && openedFile(intent, packageName) != null
-                        if (appSettings.onboarded || opening) Screen.Home.route else Screen.Welcome.route
+                        // FIKRADO Studio opens on its own home; a file opened from another app goes to the editor's intake.
+                        when {
+                            opening -> Screen.Home.route
+                            appSettings.onboarded -> Screen.ProductionStudio.route
+                            else -> Screen.Welcome.route
+                        }
                     }
 
                     val studioStore = container.commandStudio
@@ -535,8 +540,8 @@ class MainActivity : ComponentActivity() {
                                 onKeepProjects = projectStore::keepAtMost,
                                 onFinish = { openSmart ->
                                     settingsRepository.update { it.copy(onboarded = true) }
-                                    // Home becomes the bottom of the stack: back from it leaves the app.
-                                    navController.navigate(Screen.Home.route) {
+                                    // FIKRADO Studio's home becomes the bottom of the stack: back from it leaves the app.
+                                    navController.navigate(Screen.ProductionStudio.route) {
                                         popUpTo(navController.graph.id) { inclusive = true }
                                     }
                                     if (openSmart) navController.navigate(Screen.settingsCategory(SettingsCategory.SMART))
@@ -605,7 +610,11 @@ class MainActivity : ComponentActivity() {
                                 onDeleteProject = { project -> if (project.drawing) drawingStore.delete(project.id) else projectStore.delete(project.id) },
                                 onCompress = { compressPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
                                 onCheckAi = { aiCheckPicker.launch(arrayOf("image/*", "audio/*", "video/*")) },
-                                onOpenProductionStudio = { navController.navigate(Screen.ProductionStudio.route) },
+                                onOpenProductionStudio = {
+                                    if (!navController.popBackStack(Screen.ProductionStudio.route, inclusive = false)) {
+                                        navController.navigate(Screen.ProductionStudio.route)
+                                    }
+                                },
                                 onEditSvg = { uri ->
                                     svgEditor.open(uri)
                                     navController.navigate(Screen.SvgEditor.route)
@@ -675,7 +684,11 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable(Screen.ProductionStudio.route) {
-                            ProductionStudioRoute(container = container, onBack = { navController.popBackStack() })
+                            ProductionStudioRoute(
+                                container = container,
+                                onBack = { if (!navController.popBackStack()) finish() },
+                                onOpenTools = { navController.navigate(Screen.Home.route) },
+                            )
                         }
 
                         composable(Screen.FormatPicker.route) {

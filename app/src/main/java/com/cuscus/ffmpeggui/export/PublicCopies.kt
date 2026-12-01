@@ -64,5 +64,5 @@ object PublicCopies {
     }
 
     /** The folder the copies go to, inside each shared folder. */
-    private const val FOLDER = "FFmpegGUI"
+    private const val FOLDER = "FIKRADO"
 }

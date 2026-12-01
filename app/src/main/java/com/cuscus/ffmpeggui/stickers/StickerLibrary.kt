@@ -31,7 +31,7 @@ import java.util.UUID
  * press, saved to be laid on any picture or video again. Each is a PNG with
  * its transparency, cut to the subject's box, in the app's private files
  * ([FOLDER]); with [copiesToPhone] on (Settings, off by default) a copy also
- * goes to Pictures/FFmpegGUI/Stickers, where the phone's gallery finds it
+ * goes to Pictures/FIKRADO/Stickers, where the phone's gallery finds it
  * (through MediaStore: no permission needed).
  *
  * Each sticker has a record next to it (<id>.sig): the signature of what it
@@ -230,7 +230,7 @@ class StickerLibrary(context: Context, private val copiesToPhone: () -> Boolean)
         /** Extension of a sticker's record file, next to its PNG. */
         private const val RECORD = "sig"
 
-        /** Inside Pictures/FFmpegGUI, where the copies go. */
+        /** Inside Pictures/FIKRADO, where the copies go. */
         const val PHONE_SUBFOLDER = "Stickers"
 
         /** Longest side a sticker is saved at. */

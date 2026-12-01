@@ -30,7 +30,7 @@ enum class LiftMode { COPY, CUT, ERASE }
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Colours from the wallpaper (Android 12+); off, the teal of the app's icon. */
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     /**
      * Greys only, for every screen: no colour to take the eye off the work. It
      * takes the place of the wallpaper's colours or the teal while it is on.

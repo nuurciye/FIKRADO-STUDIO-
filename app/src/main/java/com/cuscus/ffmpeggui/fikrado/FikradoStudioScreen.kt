@@ -120,6 +120,7 @@ fun FikradoStudioScreen(
     onOpenVideo: (String) -> Unit,
     onShareVideo: (String) -> Unit,
     onDismissExport: () -> Unit,
+    onOpenTools: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -295,7 +296,7 @@ fun FikradoStudioScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("fikrado", color = Cream, style = TextStyle(fontFamily = display, fontSize = 40.sp))
+                Text("FIKRADO Studio", color = Cream, style = TextStyle(fontFamily = display, fontSize = 32.sp))
                 Spacer(Modifier.height(24.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.7f), color = Ember, trackColor = PanelLine)
                 Spacer(Modifier.height(16.dp))
@@ -326,8 +327,8 @@ fun FikradoStudioScreen(
             ) {
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onBack) { Text("‹", color = Sand, fontSize = 22.sp) }
-                        Text("fikrado studio", color = Cream, style = TextStyle(fontFamily = display, fontSize = 22.sp), modifier = Modifier.weight(1f))
+                        Text("FIKRADO Studio", color = Cream, style = TextStyle(fontFamily = display, fontSize = 22.sp), modifier = Modifier.weight(1f))
+                        TextButton(onClick = onOpenTools) { Text("Qalabka", color = Sand) }
                         TextButton(onClick = { showSettings = true }) { Text("Brand Kit", color = Sand) }
                     }
                 }

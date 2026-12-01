@@ -49,7 +49,7 @@ import java.util.UUID
  * The FIKRADO studio: the list of productions, the story editor, media import and export.
  */
 @Composable
-fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
+fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenTools: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = container.productionProjectRepository
@@ -248,6 +248,7 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
                 exportJobId = null
                 submitError = null
             },
+            onOpenTools = onOpenTools,
             onBack = onBack,
         )
     }
