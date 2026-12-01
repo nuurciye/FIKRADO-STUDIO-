@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            // The full FIKRADO Studio logo once per cold start, over the first screen.
+            var brandSplash by remember { mutableStateOf(savedInstanceState == null) }
             FFmpegGUITheme(settings = appSettings) {
                 // Vibration off: every haptic of the app does nothing. The setting is read when a
                 // haptic is played, not when the screen was made: a gesture handler or an effect
@@ -1501,6 +1503,7 @@ class MainActivity : ComponentActivity() {
                 }
                 }
             }
+            if (brandSplash) com.cuscus.ffmpeggui.ui.FikradoBrandSplash(onDone = { brandSplash = false })
         }
     }
 }

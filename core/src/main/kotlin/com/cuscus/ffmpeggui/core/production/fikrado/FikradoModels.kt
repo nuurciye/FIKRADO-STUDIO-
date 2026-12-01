@@ -4,13 +4,14 @@ import com.cuscus.ffmpeggui.core.production.model.AssetId
 import com.cuscus.ffmpeggui.core.subtitles.SpokenWord
 
 /**
- * The FIKRADO brand as data (brand guidelines v3): colours as ARGB, the house
- * rhythm and the caption look. Colours are never chosen per video: only these.
+ * The FIKRADO Studio brand as data: colours as ARGB (the official app identity,
+ * Dec 2026: Ink Navy, Cream, Ember Orange), the house rhythm and the caption
+ * look. Colours are never chosen per video: only these.
  */
 object FikradoBrand {
-    const val INK = 0xFF0E1116L
-    const val CREAM = 0xFFF3EADBL
-    const val EMBER = 0xFFE8622AL
+    const val INK = 0xFF10172BL
+    const val CREAM = 0xFFF5EBDDL
+    const val EMBER = 0xFFFF7A18L
     const val SAND = 0xFFC9B18AL
     const val TEAL = 0xFF1F4E5FL
 

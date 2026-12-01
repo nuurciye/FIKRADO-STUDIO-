@@ -130,7 +130,7 @@ Studio all observe it. The legacy `ConversionJob` remains the adapter's input (a
 
 ## 5. Design system
 
-One theme: FIKRADO (Ink `#0E1116`, Cream `#F3EADB`, Ember `#E8622A` single accent, Sand `#C9B18A`,
+One theme: FIKRADO (Ink Navy `#10172B`, Cream `#F5EBDD`, Ember Orange `#FF7A18` single accent, Sand `#C9B18A`,
 Teal `#1F4E5F`), Fraunces Black for display, Inter for UI text. Material 3 components stay (they are accessible
 and tested); their colour scheme and type scale become FIKRADO's. The wallpaper-colour option stays available
 but is off by default. The official logo/icon files are used as delivered, never redrawn.

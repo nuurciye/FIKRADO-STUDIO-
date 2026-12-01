@@ -87,8 +87,8 @@ private val Ink = Color(FikradoBrand.INK.toInt())
 private val Cream = Color(FikradoBrand.CREAM.toInt())
 private val Ember = Color(FikradoBrand.EMBER.toInt())
 private val Sand = Color(FikradoBrand.SAND.toInt())
-private val Panel = Color(0xFF181C23)
-private val PanelLine = Color(0xFF2A2F38)
+private val Panel = Color(0xFF18203A)
+private val PanelLine = Color(0xFF2B3452)
 
 /** A picked file waiting to become part of a production. */
 private data class Draft(val id: String, val uri: String, val name: String, val kind: AssetKind, val durationMs: Long, val mime: String)
@@ -296,7 +296,11 @@ fun FikradoStudioScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("FIKRADO Studio", color = Cream, style = TextStyle(fontFamily = display, fontSize = 32.sp))
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.cuscus.ffmpeggui.R.drawable.fikrado_logo_full),
+                    contentDescription = "FIKRADO Studio",
+                    modifier = Modifier.size(180.dp),
+                )
                 Spacer(Modifier.height(24.dp))
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.7f), color = Ember, trackColor = PanelLine)
                 Spacer(Modifier.height(16.dp))
@@ -327,6 +331,11 @@ fun FikradoStudioScreen(
             ) {
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(com.cuscus.ffmpeggui.R.drawable.fikrado_splash_symbol),
+                            contentDescription = null,
+                            modifier = Modifier.size(56.dp),
+                        )
                         Text("FIKRADO Studio", color = Cream, style = TextStyle(fontFamily = display, fontSize = 22.sp), modifier = Modifier.weight(1f))
                         TextButton(onClick = onOpenTools) { Text("Qalabka", color = Sand) }
                         TextButton(onClick = { showSettings = true }) { Text("Brand Kit", color = Sand) }

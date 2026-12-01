@@ -14,8 +14,8 @@ law and honesty require it (licences, About, model provenance), and nowhere else
    FFmpeg GUI project (they are facts about who made those files).
 4. **Command Studio** is an FFmpeg-syntax tool by nature: it keeps saying "FFmpeg command" where the
    commands are FFmpeg's, under the FIKRADO name "Command Studio (advanced)".
-5. **Logos and icons** are only the official FIKRADO files, used unchanged. Until the launcher icon file is in
-   the repository, the inherited icon remains and this is listed as open.
+5. **Logos and icons** are only the official FIKRADO Studio artwork (`drawable-nodpi/fikrado_logo_full.webp`, lossless),
+   scaled but never redrawn; the launcher symbol is cut out of it by colour, its pixels unchanged.
 6. **Internal identifiers** (`com.cuscus.ffmpeggui` package and applicationId, class names such as
    `FFmpegGUITheme`) are not user-facing and stay until the planned rename (see architecture §7).
 
@@ -28,7 +28,10 @@ law and honesty require it (licences, About, model provenance), and nowhere else
 | Start screen | inherited Home | FIKRADO Studio home; the inherited tools open from it ("Qalabka") | done |
 | Theme | teal / wallpaper colours on by default | FIKRADO colours; wallpaper colours optional, off by default | done |
 | Splash background | `#18181B` | Ink `#0E1116` | done |
-| Splash/launcher icon | upstream artwork | official FIKRADO icon file | **open — needs `fikrado_profile_square_1254.png`** |
+| Launcher icon | upstream artwork | adaptive icon: the official symbol (film-strip F + play) lifted from the official artwork on Ink Navy, monochrome layer for themed icons, legacy PNGs mdpi–xxxhdpi | done |
+| Splash | upstream animated icon | system splash: the symbol on Ink Navy; then the full official logo for 1 s on a cold start (tap skips) | done |
+| About, studio home | upstream shape logo | the full official logo | done |
+| Palette | Ink #0E1116 / Cream #F3EADB / Ember #E8622A | Ink Navy #10172B / Cream #F5EBDD / Ember Orange #FF7A18 (Dec 2026) | done |
 | Export status | "Starting FFmpeg…" | "Starting FIKRADO Engine…" | done |
 | Welcome, About motto, privacy notes | "FFmpeg GUI …", "no internet permission at all" | "FIKRADO Studio …", accurate statement about the opt-in assistant | done |
 | Background-work notifications | "Open FFmpeg GUI…" | "Open FIKRADO Studio…" | done |
@@ -45,5 +48,4 @@ Internal markers kept for compatibility: the inherited project files' `"kind": "
 
 ## Open items
 
-- Official launcher icon and splash icon (needs the file; never redrawn).
 - applicationId/package rename (data migration needed; planned for the first public release).
