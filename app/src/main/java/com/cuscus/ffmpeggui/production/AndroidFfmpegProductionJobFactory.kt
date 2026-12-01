@@ -37,6 +37,12 @@ import com.cuscus.ffmpeggui.core.production.render.RenderIssue
 import com.cuscus.ffmpeggui.core.production.timeline.ProductionAudioTimeline
 import com.cuscus.ffmpeggui.core.production.timeline.ProductionSceneTimeline
 import com.cuscus.ffmpeggui.core.production.timeline.ProductionStoryTrack
+import com.cuscus.ffmpeggui.core.production.fikrado.FikradoAssembler
+import com.cuscus.ffmpeggui.core.production.fikrado.FikradoBrand
+import com.cuscus.ffmpeggui.core.subtitles.SpokenWord
+import com.cuscus.ffmpeggui.core.subtitles.SubtitleLook
+import com.cuscus.ffmpeggui.core.subtitles.SubtitleStyle
+import com.cuscus.ffmpeggui.core.subtitles.WordHighlight
 
 /**
  * Android bridge from a FIKRADO story scene to the existing FFmpeg pipeline.
@@ -58,7 +64,17 @@ class AndroidFfmpegProductionJobFactory(
     /** The phone's video encoder when one is known to work (x264 is the fallback). */
     private val hardwareEncoder: () -> HardwareEncoder? = { null },
     private val cpuSpeed: () -> CpuEncoderSpeed = { CpuEncoderSpeed.FAST },
+    /** The brand's font files (FIKRADO: Fraunces and Inter); null keeps the phone's fonts. */
+    private val brandFonts: () -> BrandFontFiles? = { null },
 ) : FfmpegProductionJobFactory {
+
+    /** Absolute paths of the font files text is drawn with. */
+    data class BrandFontFiles(
+        val display: String,
+        val bold: String,
+        val medium: String,
+    )
+
 
     override suspend fun prepare(request: EngineRenderRequest): FfmpegJobPreparation {
         fun issue(code: String, path: String, message: String) =
@@ -211,7 +227,7 @@ class AndroidFfmpegProductionJobFactory(
                 source = sourceIndex,
                 startMs = sourceStartMs,
                 endMs = sourceEndMs,
-                effects = if (options.clipSound) Effects.NONE else Effects(muted = true),
+                effects = if (options.clipSound && layer.properties[Props.MUTED] != "true") Effects.NONE else Effects(muted = true),
                 clipId = layer.id.value,
             )
             timelineCursor += layer.durationMs
@@ -316,20 +332,47 @@ class AndroidFfmpegProductionJobFactory(
         )
 
         // Titles and captions, on the output clock and cut where the picture ends.
+        val fonts = brandFonts()
         val captionWidthChars = captionCharsPerLine(request.output.width, request.output.height)
         val textOverlays = mutableListOf<TextOverlay>()
-        scene.layers.filter { it.kind == LayerKind.TEXT }.sortedWith(compareBy({ it.startMs }, { it.zIndex })).forEach { layer ->
+        val placedWords = mutableListOf<SpokenWord>()
+        var subtitleStyle: SubtitleStyle? = null
+        val textLayers = scene.layers.filter { it.kind == LayerKind.TEXT }.sortedWith(compareBy({ it.startMs }, { it.zIndex }))
+        textLayers.filter { it.properties[FikradoAssembler.ROLE] == FikradoAssembler.ROLE_CAPTIONS }.forEach { layer ->
+            // Word-by-word captions: each word on the output clock, the one being said in ember.
+            val words = FikradoAssembler.decodeWords(layer.properties[FikradoAssembler.WORDS])
+                .filter { it.startMs < videoLengthMs }
+                .map { it.copy(endMs = minOf(it.endMs, videoLengthMs)) }
+            if (words.isEmpty()) return@forEach
+            placedWords += words
+            subtitleStyle = SubtitleStyle(
+                size = layer.properties[FikradoAssembler.CAPTION_SIZE]?.toFloatOrNull()?.coerceIn(SubtitleStyle.MIN_SIZE, SubtitleStyle.MAX_SIZE)
+                    ?: SubtitleStyle.DEFAULT_SIZE,
+                y = 0.78f,
+                textColor = FikradoBrand.CREAM,
+                highlightColor = FikradoBrand.EMBER,
+                look = SubtitleLook.SHADOW,
+                bold = true,
+                uppercase = layer.properties[FikradoAssembler.CAPTION_UPPERCASE] == "true",
+                highlight = WordHighlight.WORD,
+                maxLines = 2,
+                fontFile = fonts?.bold,
+                dropShadow = true,
+            )
+        }
+        textLayers.filterNot { it.properties[FikradoAssembler.ROLE] == FikradoAssembler.ROLE_CAPTIONS }.forEach { layer ->
             val path = "scenes[${scene.id.value}].layers[${layer.id.value}]"
             val text = layer.properties[Props.TEXT]?.trim().orEmpty()
             if (text.isEmpty()) return issue("empty_text_layer", "$path.properties.${Props.TEXT}", "A text layer has no text.")
             if (layer.startMs >= videoLengthMs) return@forEach
             val endMs = minOf(layer.startMs + layer.durationMs, videoLengthMs)
-            val size = textSizeOf(layer)
+            val isSource = layer.properties[FikradoAssembler.ROLE] == FikradoAssembler.ROLE_SOURCE
+            val size = if (isSource) SOURCE_SIZE else textSizeOf(layer)
             textOverlays += TextOverlay(
                 id = layer.id.value,
                 text = wrap(text, (captionWidthChars * SIZE_MEDIUM / size).toInt().coerceAtLeast(8)),
                 x = 0.5f,
-                y = when (layer.properties[Props.TEXT_POSITION]) {
+                y = if (isSource) 0.965f else when (layer.properties[Props.TEXT_POSITION]) {
                     Props.POSITION_TOP -> 0.1f
                     Props.POSITION_CENTER -> 0.5f
                     else -> 0.88f
@@ -342,6 +385,7 @@ class AndroidFfmpegProductionJobFactory(
                 endMs = endMs,
                 fadeInSeconds = 0.25f,
                 fadeOutSeconds = 0.25f,
+                fontFile = if (isSource) fonts?.medium else fonts?.bold,
                 look = if (layer.properties[Props.TEXT_BOX] == "false") {
                     TextLook(outline = TextLook.DEFAULT_OUTLINE, shadow = TextLook.DEFAULT_SHADOW)
                 } else {
@@ -384,6 +428,8 @@ class AndroidFfmpegProductionJobFactory(
             normalizeAudio = options.levelSound,
             sounds = placedSounds,
             textOverlays = textOverlays,
+            subtitleStyle = subtitleStyle,
+            placedWords = placedWords.sortedBy { it.startMs },
         )
         return FfmpegJobPreparation(job = ConversionJob(
             request = conversion,
@@ -416,6 +462,8 @@ class AndroidFfmpegProductionJobFactory(
         const val SIZE_SMALL = 0.035f
         const val SIZE_MEDIUM = 0.05f
         const val SIZE_LARGE = 0.075f
+        /** The sources line: small, at the very bottom. */
+        const val SOURCE_SIZE = 0.022f
         const val FADE_IN_S = 0.6f
         const val FADE_OUT_S = 0.8f
         const val STILL_MOTION_AMOUNT = 1.15f

@@ -220,6 +220,7 @@ class AppContainer(
                     if (settingsRepository.current.hardwareVideo) hardwareCalibration.knownEncoder() else null
                 },
                 cpuSpeed = { settingsRepository.current.cpuSpeed },
+                brandFonts = { fikradoBrandKit.fonts() },
             ),
     ): com.cuscus.ffmpeggui.core.production.render.EngineRegistry {
         val adapter = com.cuscus.ffmpeggui.core.production.render.FfmpegProductionAdapter(
@@ -230,6 +231,16 @@ class AppContainer(
             outputPublisher = com.cuscus.ffmpeggui.production.AndroidContentUriOutputPublisher(appContext.contentResolver),
         )
         return com.cuscus.ffmpeggui.core.production.render.EngineRegistry(listOf(adapter))
+    }
+
+    /** The FIKRADO brand: fonts, the official logo, cards, the assistant's key. */
+    val fikradoBrandKit: com.cuscus.ffmpeggui.fikrado.FikradoBrandKit by lazy {
+        com.cuscus.ffmpeggui.fikrado.FikradoBrandKit(appContext)
+    }
+
+    /** Pauses of a narration and the online assistant, for the FIKRADO studio. */
+    val fikradoTools: com.cuscus.ffmpeggui.fikrado.FikradoMediaTools by lazy {
+        com.cuscus.ffmpeggui.fikrado.FikradoMediaTools(appContext, ffmpegExecutor)
     }
 
     /**

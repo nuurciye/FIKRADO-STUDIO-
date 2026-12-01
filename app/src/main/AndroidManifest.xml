@@ -53,6 +53,13 @@
         android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
 
+    <!--
+        The one exception: FIKRADO's online assistant (Claude) sends the brief to
+        api.anthropic.com, only when the user turned it on and entered a key. Media
+        files never leave the phone.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- largeHeap: a photo of tens of megapixels decoded is a few hundred megabytes of
          pixels; the editors keep them out of the Java heap where they can (bitmaps, the
          crop only), and the larger heap is the margin for what is left. -->

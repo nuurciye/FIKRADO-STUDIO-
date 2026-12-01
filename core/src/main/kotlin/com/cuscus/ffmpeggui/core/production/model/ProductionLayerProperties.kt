@@ -32,6 +32,10 @@ object ProductionLayerProperties {
     const val FADE_IN_MS = "fadeInMs"
     const val FADE_OUT_MS = "fadeOutMs"
 
+    // VIDEO layers
+    /** "true" leaves out the clip's own sound (e.g. under a narration). */
+    const val MUTED = "muted"
+
     // IMAGE layers
     /** A slow move over the picture: one of [MOTIONS]. */
     const val MOTION = "motion"

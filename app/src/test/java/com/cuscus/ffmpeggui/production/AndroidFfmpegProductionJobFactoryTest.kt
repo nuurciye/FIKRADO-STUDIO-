@@ -438,4 +438,40 @@ class AndroidFfmpegProductionJobFactoryTest {
         assertEquals("one two\nthree", AndroidFfmpegProductionJobFactory.wrap("one two three", 8))
         assertEquals("abcdefgh\nij", AndroidFfmpegProductionJobFactory.wrap("abcdefghij", 8))
     }
+
+    @Test fun rendersFikradoWordCaptionsInEmberAndMutesClipsUnderNarration() = runBlocking {
+        val words = listOf(
+            com.cuscus.ffmpeggui.core.subtitles.SpokenWord(100, 400, "Ma"),
+            com.cuscus.ffmpeggui.core.subtitles.SpokenWord(400, 900, "ogtahay?"),
+            com.cuscus.ffmpeggui.core.subtitles.SpokenWord(6_000, 6_500, "late"),
+        )
+        val layers = listOf(
+            ProductionLayer(LayerId("clip"), LayerKind.VIDEO, 0, 5_000, assetId, properties = mapOf("muted" to "true")),
+            ProductionLayer(
+                LayerId("captions"), LayerKind.TEXT, 0, 6_500,
+                properties = mapOf(
+                    com.cuscus.ffmpeggui.core.production.fikrado.FikradoAssembler.ROLE to com.cuscus.ffmpeggui.core.production.fikrado.FikradoAssembler.ROLE_CAPTIONS,
+                    com.cuscus.ffmpeggui.core.production.fikrado.FikradoAssembler.WORDS to com.cuscus.ffmpeggui.core.production.fikrado.FikradoAssembler.encodeWords(words),
+                ),
+            ),
+        )
+        val factory = AndroidFfmpegProductionJobFactory(
+            mediaProbe = object : MediaProbe {
+                override fun describe(sourceUri: String): MediaInfo? = MediaInfo.of(5_000, true, 1920, 1080, 1, true, frameRate = 30f)
+                override fun durationMs(sourceUri: String) = 5_000L
+                override fun displayName(sourceUri: String): String? = null
+            },
+            brandFonts = { AndroidFfmpegProductionJobFactory.BrandFontFiles("/f/display.ttf", "/f/bold.ttf", "/f/medium.ttf") },
+        )
+        val prepared = factory.prepare(request(layers = layers, sceneDurationMs = 6_500))
+        assertTrue(prepared.issues.toString(), prepared.issues.isEmpty())
+        val job = requireNotNull(prepared.job)
+        assertEquals(listOf("Ma", "ogtahay?"), job.request.placedWords.map { it.text })
+        val style = requireNotNull(job.request.subtitleStyle)
+        assertEquals(com.cuscus.ffmpeggui.core.production.fikrado.FikradoBrand.EMBER, style.highlightColor)
+        assertEquals("/f/bold.ttf", style.fontFile)
+        assertTrue(job.request.hasSpokenSubtitles)
+        assertTrue(job.request.textOverlays.isEmpty())
+        assertTrue(job.request.segments.single().effects.muted)
+    }
 }

@@ -59,6 +59,7 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
     var editingProject by remember { mutableStateOf<ProductionProject?>(null) }
     var exportJobId by remember { mutableStateOf<String?>(null) }
     var pendingExportOptions by remember { mutableStateOf<ProductionExportOptions?>(null) }
+    var pendingExportProject by remember { mutableStateOf<ProductionProject?>(null) }
     var submitError by remember { mutableStateOf<String?>(null) }
     val jobs by exports.jobs.collectAsState()
 
@@ -108,7 +109,8 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
     val exportTarget = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         val options = pendingExportOptions
         pendingExportOptions = null
-        val project = editingProject
+        val project = pendingExportProject ?: editingProject
+        pendingExportProject = null
         if (uri == null || options == null || project == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
@@ -166,6 +168,7 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
             onAddMedia = { mediaPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
             onExport = { options ->
                 pendingExportOptions = options
+                pendingExportProject = active
                 submitError = null
                 exportTarget.launch(safeFileName(active.name) + ".mp4")
             },
@@ -184,16 +187,32 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
             },
         )
     } else {
-        ProductionStudioScreen(
+        com.cuscus.ffmpeggui.fikrado.FikradoStudioScreen(
+            brandKit = container.fikradoBrandKit,
+            tools = container.fikradoTools,
             projects = projects,
-            onCreate = { name, profile, width, height ->
+            exportState = exportState,
+            onSaveProject = { project ->
+                withContext(Dispatchers.IO) { repository.save(project) }
+                reload()
+            },
+            onExport = { project ->
+                // FIKRADO videos: the brand's look, the clips' own sound under the narration is muted per clip.
+                pendingExportOptions = ProductionExportOptions()
+                pendingExportProject = project
+                submitError = null
+                exportJobId = null
+                exportTarget.launch(safeFileName(project.name) + ".mp4")
+            },
+            onOpenProject = { project -> editingProject = project },
+            onCreateBlank = {
                 scope.launch {
                     val now = System.currentTimeMillis()
                     val project = ProductionProject(
                         id = ProjectId(UUID.randomUUID().toString()),
-                        name = name,
-                        profile = profile,
-                        settings = ProductionSettings(width = width, height = height, frameRateNumerator = 30, frameRateDenominator = 1),
+                        name = "Mashruuc cusub",
+                        profile = com.cuscus.ffmpeggui.core.production.model.ProductionProfile.CUSTOM,
+                        settings = ProductionSettings(width = 1080, height = 1920, frameRateNumerator = 30, frameRateDenominator = 1),
                         scenes = emptyList(),
                         assets = emptyList(),
                         metadata = ProjectMetadata(createdAtEpochMs = now, modifiedAtEpochMs = now),
@@ -205,12 +224,11 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        toast(failure.message ?: "Could not save production project")
+                        toast(failure.message ?: "Mashruuca lama keydin karo")
                     }
                 }
             },
-            onOpen = { project -> editingProject = project },
-            onDelete = { project ->
+            onDeleteProject = { project ->
                 scope.launch {
                     try {
                         withContext(Dispatchers.IO) { repository.delete(project.id) }
@@ -218,9 +236,17 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit) {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        toast(failure.message ?: "Could not delete production project")
+                        toast(failure.message ?: "Mashruuca lama tirtiri karo")
                     }
                 }
+            },
+            onCancelExport = { exportJobId?.let { id -> scope.launch { exports.cancel(RenderJobId(id)) } } },
+            onOpenVideo = { uri -> openVideo(context, uri) },
+            onShareVideo = { uri -> shareVideo(context, uri) },
+            onDismissExport = {
+                exportJobId?.let { id -> scope.launch { exports.forget(RenderJobId(id)) } }
+                exportJobId = null
+                submitError = null
             },
             onBack = onBack,
         )
