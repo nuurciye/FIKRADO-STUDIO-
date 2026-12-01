@@ -1,5 +1,8 @@
 package com.cuscus.ffmpeggui.di
 
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
 import android.content.Context
 import com.cuscus.ffmpeggui.conversion.ConversionMessages
 import com.cuscus.ffmpeggui.export.AndroidExportNotifier
@@ -237,6 +240,45 @@ class AppContainer(
         return com.cuscus.ffmpeggui.core.production.render.EngineRegistry(listOf(adapter))
     }
 
+    /** Lives as long as the process: the open project's autosave and its memory. */
+    private val workspaceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private val workspacePrefs by lazy { appContext.getSharedPreferences("fikrado-workspace", android.content.Context.MODE_PRIVATE) }
+
+    /**
+     * The Studio's open project: the one source of truth every workspace reads and
+     * edits (see core.fikrado.workspace). It outlives screens, so moving between
+     * workspaces or screens never resets it; changes are saved to the production store
+     * a moment after they stop, and the open production is reopened after the app
+     * was closed by the system.
+     */
+    val workspaceSession: com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession by lazy {
+        com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession().also { session ->
+            com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceAutosave(
+                session = session,
+                save = { project -> productionProjectRepository.save(project) },
+                onError = { failure -> android.util.Log.w("FikradoWorkspace", "Autosave failed: ${failure.message}") },
+            ).start(workspaceScope)
+            workspaceScope.launch {
+                // The first value is the empty session of a new process: it must not erase what was open.
+                session.state.drop(1).collect { active ->
+                    val production = active?.takeIf { it.kind == com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.PRODUCTION }
+                    workspacePrefs.edit().putString(OPEN_PRODUCTION, production?.id).apply()
+                }
+            }
+        }
+    }
+
+    /** Reopens the production that was open when the process ended, if the session is empty. */
+    suspend fun restoreOpenProduction() {
+        val session = workspaceSession
+        if (session.active != null) return
+        val id = workspacePrefs.getString(OPEN_PRODUCTION, null) ?: return
+        val project = runCatching {
+            productionProjectRepository.load(com.cuscus.ffmpeggui.core.production.model.ProjectId(id))
+        }.getOrNull() ?: return
+        if (session.active == null) session.openProduction(project)
+    }
+
     /** The FIKRADO brand: fonts, the official logo, cards, the assistant's key. */
     val fikradoBrandKit: com.cuscus.ffmpeggui.fikrado.FikradoBrandKit by lazy {
         com.cuscus.ffmpeggui.fikrado.FikradoBrandKit(appContext)
@@ -295,4 +337,8 @@ class AppContainer(
                     com.cuscus.ffmpeggui.marking.SoundSealer(smartFeatures.marker).seal(input, output, onProgress)
             },
         )
+
+    private companion object {
+        const val OPEN_PRODUCTION = "openProduction"
+    }
 }

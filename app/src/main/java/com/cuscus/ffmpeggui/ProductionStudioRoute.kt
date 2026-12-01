@@ -61,7 +61,10 @@ fun ProductionStudioRoute(
     val exports = container.fikradoEngine
 
     var projects by remember { mutableStateOf(emptyList<ProductionProject>()) }
-    var editingProject by remember { mutableStateOf<ProductionProject?>(null) }
+    // The open project lives in the one workspace session (AppContainer), not in this screen.
+    val session = container.workspaceSession
+    val activeProject by session.state.collectAsState()
+    val editingProject: ProductionProject? = activeProject?.production
     var exportJobId by remember { mutableStateOf<String?>(null) }
     var pendingExportOptions by remember { mutableStateOf<ProductionExportOptions?>(null) }
     var pendingExportProject by remember { mutableStateOf<ProductionProject?>(null) }
@@ -77,16 +80,94 @@ fun ProductionStudioRoute(
         projects = withContext(Dispatchers.IO) { repository.loadAll() }
     }
 
+    suspend fun persist(project: ProductionProject) {
+        withContext(Dispatchers.IO) { repository.save(project) }
+    }
+
+    /** Edits go to the session; the autosave writes them to the project store. */
     fun save(updated: ProductionProject) {
-        editingProject = updated
+        session.update { updated }
+    }
+
+    /**
+     * Opens [project] in the session. Unsaved changes of the open production are
+     * written first; if that fails, nothing is switched and the user is told.
+     */
+    fun openProduction(project: ProductionProject) {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { repository.save(updated) }
+                session.saveAndThen(save = ::persist) { session.openProduction(project) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                toast("Mashruuca furan lama keydin karo: ${failure.message}")
+            }
+        }
+    }
+
+    /** Saves and closes the open project, then shows the up-to-date list. */
+    fun closeProduction() {
+        scope.launch {
+            try {
+                session.saveAndThen(save = ::persist) { session.close() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                toast("Mashruuca lama keydin karo: ${failure.message}")
+            }
+            reload()
+        }
+    }
+
+    /** Opens an editor project (or drawing) as the session's open project, then its editor. */
+    fun openEditor(card: com.cuscus.ffmpeggui.projects.ProjectCard) {
+        scope.launch {
+            try {
+                val kind = if (card.drawing) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING
+                else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR
+                session.saveAndThen(save = ::persist) { session.openEditorProject(kind, card.id, card.name) }
+                links.openEditorProject(card)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                toast("Mashruuca furan lama keydin karo: ${failure.message}")
+            }
+        }
+    }
+
+    val sessionLinks = remember(links) {
+        com.cuscus.ffmpeggui.fikrado.StudioLinks(
+            editorProjects = links.editorProjects,
+            openEditorProject = { card -> openEditor(card) },
+            duplicateEditorProject = links.duplicateEditorProject,
+            deleteEditorProject = { card ->
+                session.forgetIfOpen(
+                    if (card.drawing) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR,
+                    card.id,
+                )
+                links.deleteEditorProject(card)
+            },
+            openMediaFile = links.openMediaFile,
+            newDrawing = links.newDrawing,
+            editDrawingFile = links.editDrawingFile,
+            compress = links.compress,
+            aiCheck = links.aiCheck,
+            settings = links.settings,
+            smartSettings = links.smartSettings,
+            about = links.about,
+        )
+    }
+
+    fun deleteProduction(project: ProductionProject) {
+        scope.launch {
+            try {
+                session.forgetIfOpen(com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.PRODUCTION, project.id.value)
+                withContext(Dispatchers.IO) { repository.delete(project.id) }
                 reload()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                toast(failure.message ?: "Could not save the project")
+                toast(failure.message ?: "Mashruuca lama tirtiri karo")
             }
         }
     }
@@ -106,7 +187,7 @@ fun ProductionStudioRoute(
             try {
                 withContext(Dispatchers.IO) { repository.save(project) }
                 reload()
-                editingProject = project
+                openProduction(project)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -115,17 +196,20 @@ fun ProductionStudioRoute(
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(Unit) {
+        reload()
+        // After the system closed the app, the production that was open opens again.
+        container.restoreOpenProduction()
+    }
 
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val current = editingProject ?: return@rememberLauncherForActivityResult
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        if (editingProject == null || uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            var project = current
             var failed = 0
             for (uri in uris) {
                 try {
-                    project = withContext(Dispatchers.IO) { importMedia(context, project, uri) }
+                    val imported = withContext(Dispatchers.IO) { describeMedia(context, uri) }
+                    session.update { current -> withImported(current, imported.first, imported.second) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -133,7 +217,6 @@ fun ProductionStudioRoute(
                     toast(failure.message ?: "Could not import a file")
                 }
             }
-            if (project != current) save(project)
             if (failed > 0 && failed < uris.size) toast("$failed file(s) could not be added")
         }
     }
@@ -141,12 +224,16 @@ fun ProductionStudioRoute(
     val exportTarget = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         val options = pendingExportOptions
         pendingExportOptions = null
-        val project = pendingExportProject ?: editingProject
+        val fromHome = pendingExportProject
+        val project = fromHome ?: session.active?.production
         pendingExportProject = null
         if (uri == null || options == null || project == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                val result = exports.render(project, uri.toString(), options)
+                // What is rendered is what is saved: the open production is written first.
+                if (fromHome == null) session.saveAndThen(save = ::persist) { com.cuscus.ffmpeggui.core.fikrado.workspace.SessionResult.Done }
+                val latest = if (session.active?.id == project.id.value) session.active?.production ?: project else project
+                val result = exports.render(latest, uri.toString(), options)
                 val queued = result.queuedJob
                 if (result.accepted && queued != null) {
                     submitError = null
@@ -192,15 +279,34 @@ fun ProductionStudioRoute(
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
-    val active = editingProject
-    if (active != null) {
+    val open = activeProject
+    val active = open?.production
+    if (open != null && active != null) com.cuscus.ffmpeggui.fikrado.StudioWorkspaceHost(
+        active = open,
+        onSelect = session::select,
+        onUpdate = { change -> session.update(change) },
+        onAddMedia = { mediaPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
+        onExport = {
+            pendingExportOptions = com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession.exportOptionsOf(active)
+            pendingExportProject = null
+            submitError = null
+            exportTarget.launch(safeFileName(active.name) + ".mp4")
+        },
+        exportState = exportState,
+        onCancelExport = { exportJobId?.let { id -> scope.launch { exports.cancel(RenderJobId(id)) } } },
+        onOpenVideo = { uri -> openVideo(context, uri) },
+        onShareVideo = { uri -> shareVideo(context, uri) },
+        onClose = { closeProduction() },
+    ) {
         ProductionSceneEditorScreen(
             project = active,
             onProjectChanged = ::save,
             onAddMedia = { mediaPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
             onExport = { options ->
+                // The choices are kept in the project, where the Effects and Render workspaces read them.
+                session.update { com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession.withExportOptions(it, options) }
                 pendingExportOptions = options
-                pendingExportProject = active
+                pendingExportProject = null
                 submitError = null
                 exportTarget.launch(safeFileName(active.name) + ".mp4")
             },
@@ -213,29 +319,16 @@ fun ProductionStudioRoute(
                 exportJobId = null
                 submitError = null
             },
-            onBack = {
-                editingProject = null
-                scope.launch { reload() }
-            },
+            onBack = { closeProduction() },
         )
     } else com.cuscus.ffmpeggui.fikrado.FikradoShell(
         tab = tab,
         onTab = { tab = it },
-        links = links,
+        links = sessionLinks,
         productions = projects,
-        onOpenProduction = { project -> editingProject = project },
-        onDeleteProduction = { project ->
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { repository.delete(project.id) }
-                    reload()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    toast(failure.message ?: "Mashruuca lama tirtiri karo")
-                }
-            }
-        },
+        activeProject = activeProject,
+        onOpenProduction = { project -> openProduction(project) },
+        onDeleteProduction = { project -> deleteProduction(project) },
         onCreateBlankProduction = { createBlank() },
         onBrandKit = { tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME; brandKitRequest++ },
         onPickTemplate = { picked -> presetTemplate = picked; tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME },
@@ -252,26 +345,15 @@ fun ProductionStudioRoute(
             },
             onExport = { project ->
                 // FIKRADO videos: the brand's look, the clips' own sound under the narration is muted per clip.
-                pendingExportOptions = ProductionExportOptions()
+                pendingExportOptions = com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession.exportOptionsOf(project)
                 pendingExportProject = project
                 submitError = null
                 exportJobId = null
                 exportTarget.launch(safeFileName(project.name) + ".mp4")
             },
-            onOpenProject = { project -> editingProject = project },
+            onOpenProject = { project -> openProduction(project) },
             onCreateBlank = { createBlank() },
-            onDeleteProject = { project ->
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) { repository.delete(project.id) }
-                        reload()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        toast(failure.message ?: "Mashruuca lama tirtiri karo")
-                    }
-                }
-            },
+            onDeleteProject = { project -> deleteProduction(project) },
             onCancelExport = { exportJobId?.let { id -> scope.launch { exports.cancel(RenderJobId(id)) } } },
             onOpenVideo = { uri -> openVideo(context, uri) },
             onShareVideo = { uri -> shareVideo(context, uri) },
@@ -291,7 +373,7 @@ fun ProductionStudioRoute(
  * Adds one picked file to the project: video clips and pictures join the end of the
  * story track, sound files start at 0 on the audio track. Runs off the main thread.
  */
-private fun importMedia(context: Context, project: ProductionProject, uri: Uri): ProductionProject {
+private fun describeMedia(context: Context, uri: Uri): Pair<ProductionAsset, ProductionLayer> {
     val resolver = context.contentResolver
     runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     val displayName = runCatching {
@@ -346,6 +428,11 @@ private fun importMedia(context: Context, project: ProductionProject, uri: Uri):
             ProductionSceneTimeline.SOURCE_OUT_KEY to duration.toString(),
         ),
     )
+    return asset to layer
+}
+
+/** Adds an imported file to [project] (pure: the session applies it to its current document). */
+private fun withImported(project: ProductionProject, asset: ProductionAsset, layer: ProductionLayer): ProductionProject {
     val scene = project.scenes.firstOrNull() ?: ProductionScene(
         id = SceneId(UUID.randomUUID().toString()),
         name = "Scene 1",

@@ -99,6 +99,8 @@ fun FikradoShell(
     onTab: (ShellTab) -> Unit,
     links: StudioLinks,
     productions: List<ProductionProject>,
+    /** The session's open project (an editor project or drawing while the shell shows). */
+    activeProject: com.cuscus.ffmpeggui.core.fikrado.workspace.ActiveProject?,
     onOpenProduction: (ProductionProject) -> Unit,
     onDeleteProduction: (ProductionProject) -> Unit,
     onCreateBlankProduction: () -> Unit,
@@ -139,7 +141,7 @@ fun FikradoShell(
                     }
                     Box(Modifier.weight(1f)) {
                         if (studioTools) toolsPage { onTab(ShellTab.HOME) }
-                        else StudioPage(links, productions, onOpenProduction, onCreateBlankProduction) { studioTools = true }
+                        else StudioPage(links, productions, activeProject, onOpenProduction, onCreateBlankProduction) { studioTools = true }
                     }
                 }
                 ShellTab.LIBRARY -> LibraryPage(links, onBrandKit)
@@ -254,17 +256,23 @@ private fun SubTab(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun StudioPage(
     links: StudioLinks,
     productions: List<ProductionProject>,
+    activeProject: com.cuscus.ffmpeggui.core.fikrado.workspace.ActiveProject?,
     onOpenProduction: (ProductionProject) -> Unit,
     onCreateBlank: () -> Unit,
     onFilesAndTools: () -> Unit,
 ) {
     val latest = productions.maxByOrNull { it.metadata.modifiedAtEpochMs ?: 0L }
+    // The open editor project (the session's), continued in its editor.
+    val openCard = activeProject?.takeIf { it.production == null }?.let { open -> links.editorProjects.firstOrNull { it.id == open.id } }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { PageTitle("Studio", "Hal studio, meelo shaqo oo kala duwan") }
+        if (openCard != null) {
+            item { Tile("Mashruuca furan: ${openCard.name}", "Sii wad tafatirka (Video · Effects · Audio · Typography · Render)") { links.openEditorProject(openCard) } }
+        }
         item {
             Tile("Scene Studio", latest?.let { "Sii wad: ${it.name}" } ?: "Sheeko cusub: muuqaallo, cod, qoraal") {
                 if (latest != null) onOpenProduction(latest) else onCreateBlank()

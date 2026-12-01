@@ -302,6 +302,7 @@ fun ProductionSceneEditorScreen(
     }
     if (showExportSheet) {
         ExportDialog(
+            initial = com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession.exportOptionsOf(project),
             onDismiss = { showExportSheet = false },
             onExport = { options ->
                 showExportSheet = false
@@ -471,8 +472,8 @@ private fun ExportStatusCard(
 }
 
 @Composable
-private fun ExportDialog(onDismiss: () -> Unit, onExport: (ProductionExportOptions) -> Unit) {
-    var options by remember { mutableStateOf(ProductionExportOptions()) }
+private fun ExportDialog(initial: ProductionExportOptions, onDismiss: () -> Unit, onExport: (ProductionExportOptions) -> Unit) {
+    var options by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Export video") },

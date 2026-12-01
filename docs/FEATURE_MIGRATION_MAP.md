@@ -89,7 +89,9 @@ No feature is removed. "Tests" lists what must stay green or be added.
 | Templates | `FikradoTemplate` | Templates | in place | planner tests |
 | Question/number/end cards | `FikradoBrandKit.drawCard` | Motion Graphics | in place | design preview (manual) |
 | Online assistant (Claude) | `FikradoAdvice`, `FikradoMediaTools.advise` | Home | in place (off by default) | advice parse tests |
-| Story editor (multi-track, export) | `ProductionSceneEditorScreen`, `ProductionStoryTrack` | Scene Studio | in place | `ProductionStoryTrackTest` |
+| Story editor (multi-track, export) | `ProductionSceneEditorScreen`, `ProductionStoryTrack` | Studio › Scene (over `WorkspaceSession`) | **migrated (C)** | `ProductionStoryTrackTest`, `WorkspaceSessionTest` |
+| Shared open project, autosave, safe switching | `core.fikrado.workspace.*`, `StudioWorkspaceHost` | Studio (all workspaces) | **new (C)** | `WorkspaceSessionTest`, `WorkspaceAutosaveTest` |
+| Production Video/Effects/Motion/Audio/Typography/Render workspaces | `fikrado/StudioWorkspaces.kt` | Studio | **new (C)** | `WorkspaceSessionTest` (shared state) |
 
 ## Not migrated
 

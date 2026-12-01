@@ -35,6 +35,7 @@ object ProductionProjectJson {
             put("createdAtEpochMs", p.metadata.createdAtEpochMs)
             put("modifiedAtEpochMs", p.metadata.modifiedAtEpochMs)
             put("description", p.metadata.description)
+            if (p.metadata.properties.isNotEmpty()) put("properties", stringMap(p.metadata.properties))
         })
         putList("assets", p.assets) { a -> jsonObject {
             put("id", a.id.value); put("kind", a.kind.name); put("uri", a.uri)
@@ -138,6 +139,7 @@ object ProductionProjectJson {
                 createdAtEpochMs = metadata?.optionalLong("createdAtEpochMs"),
                 modifiedAtEpochMs = metadata?.optionalLong("modifiedAtEpochMs"),
                 description = metadata?.optionalString("description"),
+                properties = metadata?.optionalObject("properties")?.requiredStringMapContents("metadata.properties").orEmpty(),
             ),
         )
     }

@@ -144,7 +144,7 @@ but is off by default. The official logo/icon files are used as delivered, never
 | 0 | Production layer, story track, FIKRADO planner, branded export | **Done** (PR #1, CI green) |
 | A | Identity: name, strings, theme, splash, launcher icon, logo, start screen, public folder, notices kept | **Done** |
 | B | One FIKRADO Engine API for every render (`core.fikrado.engine.FikradoEngine` + `DefaultFikradoEngine`: editor exports via `convert`, productions via `render`/queue, one backend); one project list (`core.fikrado.projects.ProjectCatalog` over the three stores, read-only); one navigation (`FikradoShell`: Home · Projects · Studio · Library · Templates · Settings); the inherited tools page folded into Studio › Files & tools and removed as a destination | **Done** — see §8 |
-| C | Studio workspaces as views of one open project; legacy editor embedded as "Video Editor" | Planned |
+| C | One open project = one shared workspace: `core.fikrado.workspace.WorkspaceSession` (source of truth) + `WorkspaceAutosave`; Studio workspaces Scene · Video · Effects · Motion · Audio · Typography · Render as views of it (`StudioWorkspaceHost`); safe switching/closing; open project restored after the system closes the app; project finishing options in `metadata.properties` (optional, backward compatible) | **Done** — see §9 |
 | D | `LegacyProjectImporter`, schema v2, export presets, all exports through `RenderQueue` + `ExportService` | Planned |
 | E | Migration tests with real legacy fixtures, render regression, "no legacy front door" check, release build | Planned |
 
@@ -177,3 +177,66 @@ Each phase lands as its own reviewed change with CI green; nothing is marked don
 | Builds and tests | CI `core-verification.yml` | core tests (incl. new ones), app Kotlin compile, factory unit tests, debug APK — see the PR checks |
 
 Still open after B (planned): editor exports report progress through `ExportService` rather than the render queue's job list (D); the two project stores are listed together but not yet one file format (D, `LegacyProjectImporter`); Studio workspaces open the inherited editor screens rather than one shared open project (C).
+
+---
+
+## 9. Phase C — one open project, one shared workspace
+
+### Source of truth
+
+`WorkspaceSession` (core, `AppContainer.workspaceSession`, process-wide) holds **the** open project:
+
+```
+ActiveProject(kind, id, name, production?, revision, savedRevision, workspace)
+```
+
+- A **production**'s document is held by the session. Every workspace reads `session.state` and writes with
+  `session.update { … }`; no workspace keeps a copy. Every change raises `revision`.
+- An **editor project / SVG drawing** keeps its document where it always lived (its editor's view model and its
+  own store, unchanged format); the session records that it is the open project (`openEditorProject`), so both
+  kinds share one notion of "the open project" without a second document model.
+- The selected workspace is part of the session: leaving the Studio, opening another screen or rotating the phone
+  never resets it.
+
+### Lifecycle
+
+| Event | Behaviour |
+|---|---|
+| Edit in any workspace | `update` → revision+1 → shown everywhere at once |
+| Persistence | `WorkspaceAutosave` writes to the production store 0.6 s after the last change; `markSaved(revision)` clears "unsaved" only for the revision written, so an edit made during a write is never lost |
+| Switch project | `saveAndThen(save) { open… }`: pending changes are written first; if the write fails nothing is switched and the user is told |
+| Close (‹ Projects) | `saveAndThen(save) { close() }`; close is refused while changes are unsaved |
+| Discard | only explicit (`discardUnsaved = true`); no screen uses it today |
+| Delete the open project | `forgetIfOpen` releases it before the store deletes it |
+| Process death | the open production's id is remembered; `restoreOpenProduction()` reopens it from the store |
+| Render | the open production is saved first, then rendered from the saved document (FIKRADO Engine) |
+
+### Workspaces (all over the same project)
+
+| Workspace | Production project | Editor project |
+|---|---|---|
+| Scene | story editor (all tracks) | — |
+| Video | story track: order, length, split, delete, clip sound | the inherited video editor |
+| Effects | finishing: fill/fit, fades, clip sound, loudness, quality (kept in the project) | the editor's effect tools |
+| Motion | pictures and cards: movement, length | overlays, keyframes, shapes |
+| Audio | voice-over and music: volume, fades, position | waveform editor, EQ, stems |
+| Typography | titles, captions (word captions: uppercase), sources | captions, subtitles |
+| Render | FIKRADO Engine render with the project's options, progress, cancel | the editor's export (FIKRADO Engine `convert`) |
+
+### Backward compatibility
+
+- No migration was run and no file was rewritten. `ProductionProject.metadata.properties` is optional: old files
+  read as empty and it is written only when used (test: `projectFilesWithoutPropertiesStillReadAndNewOnesRoundTrip`).
+- Editor projects and drawings are untouched (format, store, editor).
+
+### Tests
+
+`WorkspaceSessionTest` (shared state across workspaces, workspace kept, unsaved-change refusal, save-then-switch,
+revision-safe saves, autosave failure, explicit discard, editor projects, JSON backward compatibility),
+`WorkspaceAutosaveTest` (debounced save, last edit wins), plus Phase B's `ProjectCatalogTest`, `FikradoEngineTest`.
+
+### Still open (Phase D)
+
+The editor project's document is still the inherited format held by its view model (one per open editor
+project); folding it into `ProductionProject` (with the original JSON kept as a payload) and moving its export
+progress onto the render queue are Phase D.

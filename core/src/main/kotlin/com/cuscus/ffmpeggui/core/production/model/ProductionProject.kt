@@ -25,6 +25,12 @@ data class ProjectMetadata(
     val createdAtEpochMs: Long? = null,
     val modifiedAtEpochMs: Long? = null,
     val description: String? = null,
+    /**
+     * Project-wide choices of the studio's workspaces (e.g. the Effects and Render
+     * workspaces' finishing options, "export.*"). Optional in JSON: files written
+     * before it existed read as empty, and it is written only when not empty.
+     */
+    val properties: Map<String, String> = emptyMap(),
 )
 
 data class ProductionAsset(
