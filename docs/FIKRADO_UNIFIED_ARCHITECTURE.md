@@ -142,8 +142,8 @@ but is off by default. The official logo/icon files are used as delivered, never
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Production layer, story track, FIKRADO planner, branded export | **Done** (PR #1, CI green) |
-| A | Identity: name, strings, theme, splash colours, start screen, public folder, notices kept | **In progress (this change)** — launcher/splash icon waits for the official icon file |
-| B | `FikradoEngine` facade; `ProjectCatalog`; one navigation shell (Home · Projects · Studio · Library · Templates · Settings) | Next |
+| A | Identity: name, strings, theme, splash, launcher icon, logo, start screen, public folder, notices kept | **Done** |
+| B | `FikradoEngine` facade (`core.fikrado.engine`, used by the studio); one Projects list (productions + editor projects + SVG drawings); one navigation shell (Home · Projects · Studio · Library · Templates · Settings) | **Done** for the studio; the inherited editor's own export still uses `ExportService` directly until D. The inherited tools page stays reachable from Studio › "Qalab kale" (camera, blank canvas, command studio) until C |
 | C | Studio workspaces as views of one open project; legacy editor embedded as "Video Editor" | Planned |
 | D | `LegacyProjectImporter`, schema v2, export presets, all exports through `RenderQueue` + `ExportService` | Planned |
 | E | Migration tests with real legacy fixtures, render regression, "no legacy front door" check, release build | Planned |

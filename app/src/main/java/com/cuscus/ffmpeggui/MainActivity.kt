@@ -272,6 +272,33 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(windowFocused) { if (windowFocused) reclaim() }
                     val duplicateName = stringResource(R.string.projects_copy_name, "%s")
 
+                    // Opens a recent editor project (or SVG drawing) in its editor: from the
+                    // studio's Projects page and from the tools page alike.
+                    fun openEditorProject(project: com.cuscus.ffmpeggui.projects.ProjectCard) {
+                        if (project.drawing) {
+                            svgEditor.openDrawing(project.id)
+                            navController.navigate(Screen.SvgEditor.route)
+                            return
+                        }
+                        vm.openProject(
+                            project.id,
+                            onOpened = {
+                                // As if the format had just been picked: back goes to the formats.
+                                navController.navigate(Screen.FormatPicker.route)
+                                // A custom project is a command: it opens in the studio, not in the editor.
+                                if (vm.selectedFormat.value == com.cuscus.ffmpeggui.core.model.OutputFormat.CUSTOM) {
+                                    navController.navigate(Screen.CustomCommand.route)
+                                } else {
+                                    navController.navigate(Screen.Config.route)
+                                }
+                            },
+                            onFailed = {
+                                android.widget.Toast.makeText(this@MainActivity, openFailed, android.widget.Toast.LENGTH_SHORT).show()
+                                projectStore.refresh()
+                            },
+                        )
+                    }
+
                     // An export shows its progress in a notification: before every export, while
                     // notifications are not allowed, they are asked for first (Android's question, or
                     // the way to its settings once it no longer asks); the export starts after the answer.
@@ -578,30 +605,7 @@ class MainActivity : ComponentActivity() {
                                 showKeepAndroidOpen = appSettings.keepAndroidOpenBanner,
                                 onCloseKeepAndroidOpen = { settingsRepository.update { it.copy(keepAndroidOpenBanner = false) } },
                                 projects = if (appSettings.saveProjects) (projectCards.orEmpty() + drawingCards).sortedByDescending { it.editedAtMs } else emptyList(),
-                                onOpenProject = { project ->
-                                    if (project.drawing) {
-                                        svgEditor.openDrawing(project.id)
-                                        navController.navigate(Screen.SvgEditor.route)
-                                        return@HomeScreen
-                                    }
-                                    vm.openProject(
-                                        project.id,
-                                        onOpened = {
-                                            // As if the format had just been picked: back goes to the formats.
-                                            navController.navigate(Screen.FormatPicker.route)
-                                            // A custom project is a command: it opens in the studio, not in the editor.
-                                            if (vm.selectedFormat.value == com.cuscus.ffmpeggui.core.model.OutputFormat.CUSTOM) {
-                                                navController.navigate(Screen.CustomCommand.route)
-                                            } else {
-                                                navController.navigate(Screen.Config.route)
-                                            }
-                                        },
-                                        onFailed = {
-                                            android.widget.Toast.makeText(this@MainActivity, openFailed, android.widget.Toast.LENGTH_SHORT).show()
-                                            projectStore.refresh()
-                                        },
-                                    )
-                                },
+                                onOpenProject = { project -> openEditorProject(project) },
                                 onDuplicateProject = { project ->
                                     if (project.drawing) {
                                         drawingStore.duplicate(project.id) { duplicateName.replace("%s", it) }
@@ -686,10 +690,55 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable(Screen.ProductionStudio.route) {
+                            LaunchedEffect(Unit) { projectStore.refresh() }
+                            val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    vm.setInputUri(uri)
+                                    navController.navigate(Screen.FormatPicker.route)
+                                }
+                            }
+                            val svgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    svgEditor.open(uri)
+                                    navController.navigate(Screen.SvgEditor.route)
+                                }
+                            }
+                            val compressPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    vm.setInputUri(uri)
+                                    navController.navigate(Screen.Compress.route)
+                                }
+                            }
+                            val aiCheckPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    aiCheckUri = uri
+                                    navController.navigate(Screen.AiCheck.route)
+                                }
+                            }
                             ProductionStudioRoute(
                                 container = container,
+                                links = com.cuscus.ffmpeggui.fikrado.StudioLinks(
+                                    editorProjects = if (appSettings.saveProjects) (projectCards.orEmpty() + drawingCards).sortedByDescending { it.editedAtMs } else emptyList(),
+                                    openEditorProject = { project -> openEditorProject(project) },
+                                    duplicateEditorProject = { project ->
+                                        if (project.drawing) drawingStore.duplicate(project.id) { duplicateName.replace("%s", it) }
+                                        else projectStore.duplicate(project.id) { duplicateName.replace("%s", it) }
+                                    },
+                                    deleteEditorProject = { project -> if (project.drawing) drawingStore.delete(project.id) else projectStore.delete(project.id) },
+                                    openMediaFile = { mediaPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                                    newDrawing = {
+                                        svgEditor.blank(1080, 1080, null, svgBlankName)
+                                        navController.navigate(Screen.SvgEditor.route)
+                                    },
+                                    editDrawingFile = { svgPicker.launch(arrayOf("image/svg+xml", "*/*")) },
+                                    compress = { compressPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                                    aiCheck = { aiCheckPicker.launch(arrayOf("image/*", "audio/*", "video/*")) },
+                                    settings = { navController.navigate(Screen.Settings.route) },
+                                    smartSettings = { navController.navigate(Screen.settingsCategory(SettingsCategory.SMART)) },
+                                    about = { navController.navigate(Screen.About.route) },
+                                    allTools = { navController.navigate(Screen.Home.route) },
+                                ),
                                 onBack = { if (!navController.popBackStack()) finish() },
-                                onOpenTools = { navController.navigate(Screen.Home.route) },
                             )
                         }
 

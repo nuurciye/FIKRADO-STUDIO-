@@ -32,18 +32,24 @@ import java.util.UUID
 class ProductionExportController(
     registry: EngineRegistry,
     private val store: RenderJobStore,
-) {
+) : com.cuscus.ffmpeggui.core.fikrado.engine.FikradoEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val queue = RenderQueue(scope, RenderOrchestrator(registry), store)
     private val submission = ProductionRenderSubmission(RenderPlanner(registry), queue)
     private val restored = scope.async { runCatching { queue.restore() } }
 
-    val jobs: StateFlow<List<RenderJobSnapshot>> = queue.jobs
+    override val jobs: StateFlow<List<RenderJobSnapshot>> = queue.jobs
 
     /**
      * Exports the first scene of [project] to [destinationUri] (a document the user
      * chose). The scene's main track is laid end to end first, exactly as edited.
      */
+    override suspend fun render(
+        project: ProductionProject,
+        destinationUri: String,
+        options: ProductionExportOptions,
+    ): RenderSubmissionResult = export(project, destinationUri, options)
+
     suspend fun export(
         project: ProductionProject,
         destinationUri: String,
@@ -73,10 +79,10 @@ class ProductionExportController(
         )
     }
 
-    suspend fun cancel(jobId: RenderJobId): Boolean = queue.cancel(jobId)
+    override suspend fun cancel(jobId: RenderJobId): Boolean = queue.cancel(jobId)
 
     /** Forgets a finished job's stored record (its file stays where it was saved). */
-    suspend fun forget(jobId: RenderJobId) {
+    override suspend fun forget(jobId: RenderJobId) {
         runCatching { store.delete(jobId) }
     }
 }

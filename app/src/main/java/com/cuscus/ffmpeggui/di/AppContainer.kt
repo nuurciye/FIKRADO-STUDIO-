@@ -233,6 +233,9 @@ class AppContainer(
         return com.cuscus.ffmpeggui.core.production.render.EngineRegistry(listOf(adapter))
     }
 
+    /** FIKRADO Engine: the one render door of the studio (see core.fikrado.engine). */
+    val fikradoEngine: com.cuscus.ffmpeggui.core.fikrado.engine.FikradoEngine get() = productionExports
+
     /** The FIKRADO brand: fonts, the official logo, cards, the assistant's key. */
     val fikradoBrandKit: com.cuscus.ffmpeggui.fikrado.FikradoBrandKit by lazy {
         com.cuscus.ffmpeggui.fikrado.FikradoBrandKit(appContext)

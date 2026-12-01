@@ -120,8 +120,11 @@ fun FikradoStudioScreen(
     onOpenVideo: (String) -> Unit,
     onShareVideo: (String) -> Unit,
     onDismissExport: () -> Unit,
-    onOpenTools: () -> Unit,
     onBack: () -> Unit,
+    /** A template picked on the Templates page. */
+    presetTemplate: FikradoTemplate? = null,
+    /** Raised (incremented) to open the Brand Kit from elsewhere (the Library page). */
+    brandKitRequest: Int = 0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -141,6 +144,8 @@ fun FikradoStudioScreen(
     var music by remember { mutableStateOf<Draft?>(null) }
     var online by remember { mutableStateOf(brandKit.onlineAssistant) }
     var showSettings by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(presetTemplate) { if (presetTemplate != null) template = presetTemplate }
+    androidx.compose.runtime.LaunchedEffect(brandKitRequest) { if (brandKitRequest > 0) showSettings = true }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
@@ -337,7 +342,6 @@ fun FikradoStudioScreen(
                             modifier = Modifier.size(56.dp),
                         )
                         Text("FIKRADO Studio", color = Cream, style = TextStyle(fontFamily = display, fontSize = 22.sp), modifier = Modifier.weight(1f))
-                        TextButton(onClick = onOpenTools) { Text("Qalabka", color = Sand) }
                         TextButton(onClick = { showSettings = true }) { Text("Brand Kit", color = Sand) }
                     }
                 }

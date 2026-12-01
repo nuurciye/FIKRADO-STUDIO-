@@ -49,11 +49,11 @@ import java.util.UUID
  * The FIKRADO studio: the list of productions, the story editor, media import and export.
  */
 @Composable
-fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenTools: () -> Unit = {}) {
+fun ProductionStudioRoute(container: AppContainer, links: com.cuscus.ffmpeggui.fikrado.StudioLinks, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = container.productionProjectRepository
-    val exports = container.productionExports
+    val exports = container.fikradoEngine
 
     var projects by remember { mutableStateOf(emptyList<ProductionProject>()) }
     var editingProject by remember { mutableStateOf<ProductionProject?>(null) }
@@ -62,6 +62,9 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenToo
     var pendingExportProject by remember { mutableStateOf<ProductionProject?>(null) }
     var submitError by remember { mutableStateOf<String?>(null) }
     val jobs by exports.jobs.collectAsState()
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.cuscus.ffmpeggui.fikrado.ShellTab.HOME) }
+    var presetTemplate by remember { mutableStateOf<com.cuscus.ffmpeggui.core.production.fikrado.FikradoTemplate?>(null) }
+    var brandKitRequest by remember { mutableStateOf(0) }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
@@ -79,6 +82,30 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenToo
                 throw cancelled
             } catch (failure: Exception) {
                 toast(failure.message ?: "Could not save the project")
+            }
+        }
+    }
+
+    fun createBlank() {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            val project = ProductionProject(
+                id = ProjectId(UUID.randomUUID().toString()),
+                name = "Mashruuc cusub",
+                profile = com.cuscus.ffmpeggui.core.production.model.ProductionProfile.CUSTOM,
+                settings = ProductionSettings(width = 1080, height = 1920, frameRateNumerator = 30, frameRateDenominator = 1),
+                scenes = emptyList(),
+                assets = emptyList(),
+                metadata = ProjectMetadata(createdAtEpochMs = now, modifiedAtEpochMs = now),
+            )
+            try {
+                withContext(Dispatchers.IO) { repository.save(project) }
+                reload()
+                editingProject = project
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                toast(failure.message ?: "Mashruuca lama keydin karo")
             }
         }
     }
@@ -114,7 +141,7 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenToo
         if (uri == null || options == null || project == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                val result = exports.export(project, uri.toString(), options)
+                val result = exports.render(project, uri.toString(), options)
                 val queued = result.queuedJob
                 if (result.accepted && queued != null) {
                     submitError = null
@@ -186,7 +213,28 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenToo
                 scope.launch { reload() }
             },
         )
-    } else {
+    } else com.cuscus.ffmpeggui.fikrado.FikradoShell(
+        tab = tab,
+        onTab = { tab = it },
+        links = links,
+        productions = projects,
+        onOpenProduction = { project -> editingProject = project },
+        onDeleteProduction = { project ->
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { repository.delete(project.id) }
+                    reload()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    toast(failure.message ?: "Mashruuca lama tirtiri karo")
+                }
+            }
+        },
+        onCreateBlankProduction = { createBlank() },
+        onBrandKit = { tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME; brandKitRequest++ },
+        onPickTemplate = { picked -> presetTemplate = picked; tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME },
+    ) {
         com.cuscus.ffmpeggui.fikrado.FikradoStudioScreen(
             brandKit = container.fikradoBrandKit,
             tools = container.fikradoTools,
@@ -205,29 +253,7 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenToo
                 exportTarget.launch(safeFileName(project.name) + ".mp4")
             },
             onOpenProject = { project -> editingProject = project },
-            onCreateBlank = {
-                scope.launch {
-                    val now = System.currentTimeMillis()
-                    val project = ProductionProject(
-                        id = ProjectId(UUID.randomUUID().toString()),
-                        name = "Mashruuc cusub",
-                        profile = com.cuscus.ffmpeggui.core.production.model.ProductionProfile.CUSTOM,
-                        settings = ProductionSettings(width = 1080, height = 1920, frameRateNumerator = 30, frameRateDenominator = 1),
-                        scenes = emptyList(),
-                        assets = emptyList(),
-                        metadata = ProjectMetadata(createdAtEpochMs = now, modifiedAtEpochMs = now),
-                    )
-                    try {
-                        withContext(Dispatchers.IO) { repository.save(project) }
-                        reload()
-                        editingProject = project
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        toast(failure.message ?: "Mashruuca lama keydin karo")
-                    }
-                }
-            },
+            onCreateBlank = { createBlank() },
             onDeleteProject = { project ->
                 scope.launch {
                     try {
@@ -248,8 +274,9 @@ fun ProductionStudioRoute(container: AppContainer, onBack: () -> Unit, onOpenToo
                 exportJobId = null
                 submitError = null
             },
-            onOpenTools = onOpenTools,
             onBack = onBack,
+            presetTemplate = presetTemplate,
+            brandKitRequest = brandKitRequest,
         )
     }
 }
