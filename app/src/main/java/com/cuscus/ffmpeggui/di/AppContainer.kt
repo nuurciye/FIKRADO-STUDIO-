@@ -184,7 +184,13 @@ class AppContainer(
     /** The system's monospaced font measured for text art, the same for the editor and the export. */
     val glyphAtlas: com.cuscus.ffmpeggui.core.engine.GlyphAtlasSource by lazy { com.cuscus.ffmpeggui.media.AndroidGlyphAtlas() }
 
-    val conversionEngine: ConversionEngine by lazy { engineInto(AppOutputDirectory(appContext)) }
+    /** The conversion backend behind FIKRADO Engine; nothing outside the engine uses it. */
+    private val conversionEngine: ConversionEngine by lazy { engineInto(AppOutputDirectory(appContext)) }
+
+    /** The one way media is rendered: FIKRADO Engine's backend runner, shared by every render. */
+    private val engineBackend = com.cuscus.ffmpeggui.core.production.render.FfmpegProductionRunner { job, onEvent ->
+        conversionEngine.run(job, onEvent)
+    }
 
     /**
      * Durable production projects, separate from the legacy editor's SavedProject store.
@@ -224,17 +230,12 @@ class AppContainer(
             ),
     ): com.cuscus.ffmpeggui.core.production.render.EngineRegistry {
         val adapter = com.cuscus.ffmpeggui.core.production.render.FfmpegProductionAdapter(
-            runner = com.cuscus.ffmpeggui.core.production.render.FfmpegProductionRunner { job, onEvent ->
-                conversionEngine.run(job, onEvent)
-            },
+            runner = engineBackend,
             jobFactory = jobFactory,
             outputPublisher = com.cuscus.ffmpeggui.production.AndroidContentUriOutputPublisher(appContext.contentResolver),
         )
         return com.cuscus.ffmpeggui.core.production.render.EngineRegistry(listOf(adapter))
     }
-
-    /** FIKRADO Engine: the one render door of the studio (see core.fikrado.engine). */
-    val fikradoEngine: com.cuscus.ffmpeggui.core.fikrado.engine.FikradoEngine get() = productionExports
 
     /** The FIKRADO brand: fonts, the official logo, cards, the assistant's key. */
     val fikradoBrandKit: com.cuscus.ffmpeggui.fikrado.FikradoBrandKit by lazy {
@@ -247,13 +248,16 @@ class AppContainer(
     }
 
     /**
-     * Renders FIKRADO productions to finished MP4 files, one at a time, in the
-     * background of the app process (see ProductionExportController).
+     * FIKRADO Engine (see core.fikrado.engine): the one interface through which the app
+     * renders — editor exports ([com.cuscus.ffmpeggui.core.fikrado.engine.FikradoEngine.convert])
+     * and productions (render queue) alike, over one backend. It lives as long as the process.
      */
-    val productionExports: com.cuscus.ffmpeggui.production.ProductionExportController by lazy {
-        com.cuscus.ffmpeggui.production.ProductionExportController(
+    val fikradoEngine: com.cuscus.ffmpeggui.core.fikrado.engine.FikradoEngine by lazy {
+        com.cuscus.ffmpeggui.core.fikrado.engine.DefaultFikradoEngine(
             registry = productionEngineRegistry(),
             store = productionRenderJobStore,
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+            backend = engineBackend,
         )
     }
 

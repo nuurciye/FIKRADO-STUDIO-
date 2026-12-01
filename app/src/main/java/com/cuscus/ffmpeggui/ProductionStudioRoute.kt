@@ -49,7 +49,12 @@ import java.util.UUID
  * The FIKRADO studio: the list of productions, the story editor, media import and export.
  */
 @Composable
-fun ProductionStudioRoute(container: AppContainer, links: com.cuscus.ffmpeggui.fikrado.StudioLinks, onBack: () -> Unit) {
+fun ProductionStudioRoute(
+    container: AppContainer,
+    links: com.cuscus.ffmpeggui.fikrado.StudioLinks,
+    toolsPage: @Composable (goHome: () -> Unit) -> Unit,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = container.productionProjectRepository
@@ -234,6 +239,7 @@ fun ProductionStudioRoute(container: AppContainer, links: com.cuscus.ffmpeggui.f
         onCreateBlankProduction = { createBlank() },
         onBrandKit = { tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME; brandKitRequest++ },
         onPickTemplate = { picked -> presetTemplate = picked; tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME },
+        toolsPage = toolsPage,
     ) {
         com.cuscus.ffmpeggui.fikrado.FikradoStudioScreen(
             brandKit = container.fikradoBrandKit,

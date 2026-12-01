@@ -33,6 +33,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +44,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cuscus.ffmpeggui.core.fikrado.projects.CatalogEntry
+import com.cuscus.ffmpeggui.core.fikrado.projects.ProjectCatalog
+import com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind
 import com.cuscus.ffmpeggui.core.production.fikrado.FikradoBrand
 import com.cuscus.ffmpeggui.core.production.fikrado.FikradoTemplate
 import com.cuscus.ffmpeggui.core.production.model.ProductionProject
@@ -85,8 +90,6 @@ class StudioLinks(
     val settings: () -> Unit,
     val smartSettings: () -> Unit,
     val about: () -> Unit,
-    /** The inherited tools page (recording, blank canvas, command studio), until it is folded into Studio. */
-    val allTools: () -> Unit,
 )
 
 /** FIKRADO Studio's frame: one bottom navigation over the six places. */
@@ -101,8 +104,11 @@ fun FikradoShell(
     onCreateBlankProduction: () -> Unit,
     onBrandKit: () -> Unit,
     onPickTemplate: (FikradoTemplate) -> Unit,
+    /** The Studio's "Files & tools" workspace (open a file, record, blank canvas, command studio, recent files). */
+    toolsPage: @Composable (goHome: () -> Unit) -> Unit,
     home: @Composable () -> Unit,
 ) {
+    var studioTools by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     Scaffold(
         containerColor = Ink,
         bottomBar = {
@@ -126,7 +132,16 @@ fun FikradoShell(
             when (tab) {
                 ShellTab.HOME, ShellTab.SETTINGS -> home()
                 ShellTab.PROJECTS -> ProjectsPage(links, productions, onOpenProduction, onDeleteProduction, onCreateBlankProduction)
-                ShellTab.STUDIO -> StudioPage(links, productions, onOpenProduction, onCreateBlankProduction)
+                ShellTab.STUDIO -> Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SubTab("Workspaces", selected = !studioTools) { studioTools = false }
+                        SubTab("Files & tools", selected = studioTools) { studioTools = true }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        if (studioTools) toolsPage { onTab(ShellTab.HOME) }
+                        else StudioPage(links, productions, onOpenProduction, onCreateBlankProduction) { studioTools = true }
+                    }
+                }
                 ShellTab.LIBRARY -> LibraryPage(links, onBrandKit)
                 ShellTab.TEMPLATES -> TemplatesPage(onPickTemplate)
             }
@@ -150,12 +165,24 @@ private fun ProjectsPage(
     onDeleteProduction: (ProductionProject) -> Unit,
     onCreateBlank: () -> Unit,
 ) {
-    // One list: productions and editor projects, newest first.
-    val rows = productions.map { project ->
-        Triple(project.metadata.modifiedAtEpochMs ?: project.metadata.createdAtEpochMs ?: 0L, project as Any, "Production")
-    } + links.editorProjects.map { card ->
-        Triple(card.editedAtMs, card as Any, if (card.drawing) "SVG" else "Editor · ${card.format.name.lowercase()}")
+    // The one project list (ProjectCatalog): productions, editor projects and SVG drawings,
+    // each still kept by its own store, nothing copied, moved or rewritten.
+    val cardsByKey = links.editorProjects.associateBy { card ->
+        ProjectCatalog.key(if (card.drawing) ProjectKind.DRAWING else ProjectKind.EDITOR, card.id)
     }
+    val productionsByKey = productions.associateBy { ProjectCatalog.key(ProjectKind.PRODUCTION, it.id.value) }
+    val entries = ProjectCatalog.entries(
+        productions,
+        links.editorProjects.map { card ->
+            CatalogEntry(
+                kind = if (card.drawing) ProjectKind.DRAWING else ProjectKind.EDITOR,
+                id = card.id,
+                name = card.name,
+                editedAtMs = card.editedAtMs,
+                detail = if (card.drawing) "SVG drawing" else "Editor · ${card.format.name.lowercase()}",
+            )
+        },
+    )
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -163,35 +190,36 @@ private fun ProjectsPage(
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { PageTitle("Projects", "${rows.size} mashruuc · dhammaantood taleefankan") }
+                Box(Modifier.weight(1f)) { PageTitle("Projects", "${entries.size} mashruuc · dhammaantood taleefankan") }
                 TextButton(onClick = onCreateBlank) { Text("＋ Cusub", color = Ember) }
             }
         }
-        if (rows.isEmpty()) {
+        if (entries.isEmpty()) {
             item { Text("Weli mashruuc ma jiro. Ka bilow Home.", color = Sand) }
         }
-        items(rows.sortedByDescending { it.first }, key = { row -> (row.second as? ProductionProject)?.let { "p:" + it.id.value } ?: ("e:" + (row.second as ProjectCard).id) }) { (time, item, kind) ->
-            val name = (item as? ProductionProject)?.name ?: (item as ProjectCard).name
+        items(entries, key = { it.key }) { entry ->
+            val production = productionsByKey[entry.key]
+            val card = cardsByKey[entry.key]
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel)
                     .clickable {
-                        if (item is ProductionProject) onOpenProduction(item) else links.openEditorProject(item as ProjectCard)
+                        if (production != null) onOpenProduction(production) else if (card != null) links.openEditorProject(card)
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(name, color = Cream, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp))
+                    Text(entry.name, color = Cream, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp))
                     Text(
-                        kind + if (time > 0L) " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time)) else "",
+                        entry.detail + if (entry.editedAtMs > 0L) " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(entry.editedAtMs)) else "",
                         color = Sand, style = TextStyle(fontSize = 12.sp),
                     )
                 }
-                if (item is ProjectCard) {
-                    TextButton(onClick = { links.duplicateEditorProject(item) }) { Text("Nuqul", color = Sand) }
+                if (card != null) {
+                    TextButton(onClick = { links.duplicateEditorProject(card) }) { Text("Nuqul", color = Sand) }
                 }
                 TextButton(onClick = {
-                    if (item is ProductionProject) onDeleteProduction(item) else links.deleteEditorProject(item as ProjectCard)
+                    if (production != null) onDeleteProduction(production) else if (card != null) links.deleteEditorProject(card)
                 }) { Text("Tirtir", color = Color(0xFFE58C8C)) }
             }
         }
@@ -215,11 +243,20 @@ private fun Tile(title: String, detail: String, onClick: () -> Unit) {
 }
 
 @Composable
+private fun SubTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) Ember else Panel)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+    ) { Text(label, color = if (selected) Ink else Sand, style = TextStyle(fontSize = 14.sp)) }
+}
+
+@Composable
 private fun StudioPage(
     links: StudioLinks,
     productions: List<ProductionProject>,
     onOpenProduction: (ProductionProject) -> Unit,
     onCreateBlank: () -> Unit,
+    onFilesAndTools: () -> Unit,
 ) {
     val latest = productions.maxByOrNull { it.metadata.modifiedAtEpochMs ?: 0L }
     LazyColumn(
@@ -240,7 +277,7 @@ private fun StudioPage(
         item { Tile("SVG fayl fur", "Wax ka beddel sawir SVG ah") { links.editDrawingFile() } }
         item { Tile("Render Studio · Compress", "Fayl ka dhig mid yar, tayo la doortay") { links.compress() } }
         item { Tile("AI check", "Calaamadaha AI ee sawir, cod ama video") { links.aiCheck() } }
-        item { Tile("Qalab kale", "Duub kamarad, canvas bannaan, Command Studio, transcript") { links.allTools() } }
+        item { Tile("Files & tools", "Fur fayl, duub kamarad, canvas bannaan, Command Studio, faylashii dhowaa") { onFilesAndTools() } }
     }
 }
 

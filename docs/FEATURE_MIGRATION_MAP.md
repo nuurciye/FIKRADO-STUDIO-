@@ -70,14 +70,15 @@ No feature is removed. "Tests" lists what must stay green or be added.
 | Media inspection (probe, details) | `AndroidMediaProbe`, `FfmpegInfo`, `VideoDetailsPanels` | Library (file info) · Media Engine | kept | — | probe tests |
 | Compressor | `CompressScreen.kt`, `core.model.Compression` | Render Studio › Compress | kept → planned B | — | compression tests |
 | AI check (provenance marks) | `AiCheckScreen.kt`, `provenance/`, `marking/` | Library › AI check | kept | models | marking tests |
-| Rendering, encoding, HW encoder calibration | `ConversionEngine`, `EncoderArguments`, `HardwareCalibration` | Render Engine · Encoding Engine | kept (backend) | FFmpegKitNext | `CommandBuilderTest`, `HardwareEncoderTest` |
+| Rendering, encoding, HW encoder calibration | `ConversionEngine` (private backend of `DefaultFikradoEngine`), `EncoderArguments`, `HardwareCalibration` | Render Engine · Encoding Engine | **migrated (B)**: every export goes through `FikradoEngine` | FFmpegKitNext | `CommandBuilderTest`, `HardwareEncoderTest` |
 | Progress, notification, Live Update, cancel | `ExportService`, `AndroidExportNotifier`, `ProcessingScreen.kt` | Render Studio | kept → planned D (one queue) | — | service tests (manual) |
 | Production render queue (plan, durable jobs, cancel) | `production.render.*`, `ProductionExportController` | Render Engine | in place | — | `RenderQueueTest`, `RenderPlannerTest` |
-| Project saving/loading (legacy) | `projects/ProjectStore.kt`, `ProjectJson.kt`, `RecentProjects.kt` | Projects (one catalogue) | kept → planned B/D (import) | — | legacy fixture tests (new) |
+| Project saving/loading (legacy) | `projects/ProjectStore.kt`, `ProjectJson.kt`, `RecentProjects.kt` | Projects (`ProjectCatalog`) | **listed in the one Projects list (B)**; file-format merge planned D | — | legacy fixture tests (new) |
 | Project saving/loading (productions) | `JsonFileProductionProjectRepository` | Projects | in place | — | repository tests |
 | Shared file into a recent project | `IntakeProjects.kt` | Projects | kept | — | intake tests |
 | Background preview playback | `playback/` | Studio | kept | — | manual |
-| Welcome tour | `onboarding/` | Home (first run) | kept; text renamed in A | — | manual |
+| Welcome tour | `onboarding/` | Home (first run) | kept; ends on the FIKRADO shell (B) | — | manual |
+| Inherited home page (open a file, record, blank canvas, SVG, compress, AI check, recent files) | `HomeScreen.kt` | Studio › Files & tools | **migrated (B)**: no longer a destination of its own | — | manual |
 | Settings (theme, editor, exports, smart features, marks) | `settings/` | Settings | kept; Brand Kit added | — | settings tests |
 
 ## FIKRADO production (new)

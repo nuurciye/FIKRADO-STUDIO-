@@ -143,7 +143,7 @@ but is off by default. The official logo/icon files are used as delivered, never
 |---|---|---|
 | 0 | Production layer, story track, FIKRADO planner, branded export | **Done** (PR #1, CI green) |
 | A | Identity: name, strings, theme, splash, launcher icon, logo, start screen, public folder, notices kept | **Done** |
-| B | `FikradoEngine` facade (`core.fikrado.engine`, used by the studio); one Projects list (productions + editor projects + SVG drawings); one navigation shell (Home · Projects · Studio · Library · Templates · Settings) | **Done** for the studio; the inherited editor's own export still uses `ExportService` directly until D. The inherited tools page stays reachable from Studio › "Qalab kale" (camera, blank canvas, command studio) until C |
+| B | One FIKRADO Engine API for every render (`core.fikrado.engine.FikradoEngine` + `DefaultFikradoEngine`: editor exports via `convert`, productions via `render`/queue, one backend); one project list (`core.fikrado.projects.ProjectCatalog` over the three stores, read-only); one navigation (`FikradoShell`: Home · Projects · Studio · Library · Templates · Settings); the inherited tools page folded into Studio › Files & tools and removed as a destination | **Done** — see §8 |
 | C | Studio workspaces as views of one open project; legacy editor embedded as "Video Editor" | Planned |
 | D | `LegacyProjectImporter`, schema v2, export presets, all exports through `RenderQueue` + `ExportService` | Planned |
 | E | Migration tests with real legacy fixtures, render regression, "no legacy front door" check, release build | Planned |
@@ -162,3 +162,18 @@ Each phase lands as its own reviewed change with CI green; nothing is marked don
 | Big-bang UI rewrite breaking tested editors | The inherited editor is embedded, not rewritten; workspaces are added around it |
 | One queue for very different jobs (GIF, picture, audio, stems) | Adapter capabilities already gate jobs; legacy kinds go through the same `ConversionJob` |
 | No device testing from CI | CI compiles, unit-tests and builds the APK; each phase ends with a manual checklist on a phone |
+
+---
+
+## 8. Phase B — evidence
+
+| Requirement | Where | Proof |
+|---|---|---|
+| One FIKRADO Engine API | `core/.../fikrado/engine/FikradoEngine.kt` (`FikradoEngine`, `DefaultFikradoEngine`) | `ConversionViewModel` takes a `FikradoEngine` and exports with `engine.convert(job)`; the studio renders with `engine.render(...)`; `AppContainer.conversionEngine` is now **private** and used only as the engine's backend (`engineBackend`), which the FFmpeg production adapter shares. `ProductionExportController` was removed (no second render system). Test: `FikradoEngineTest` (convert delegates to the backend; a production is planned, queued and finishes) |
+| One project list | `core/.../fikrado/projects/ProjectCatalog.kt`, `FikradoShell.ProjectsPage` | Productions (`JsonFileProductionProjectRepository`), editor projects (`ProjectStore`) and SVG drawings (`SvgDrawingStore`) in one list with store-unique keys. Test: `ProjectCatalogTest` (every entry of every store listed, same id in two stores keeps both, newest first, input untouched) |
+| No loss of project data | — | The catalog only reads. Neither store's file format, location or write path changed in Phase B; open/duplicate/delete call the same store methods as before. Format markers kept (`ProjectJson.KIND`) |
+| One navigation architecture | `FikradoShell` + `MainActivity` NavHost | The start destination is the shell; `Screen.Home` no longer exists; the inherited tools page is the Studio's "Files & tools" workspace inside the shell; flows that used to return "home" return to the shell |
+| Editor and tools integrated | Studio › Workspaces / Files & tools | Video, audio, picture editors, SVG, compressor, AI check, recording, blank canvas, command studio and recent files open from Studio; the editors themselves are unchanged |
+| Builds and tests | CI `core-verification.yml` | core tests (incl. new ones), app Kotlin compile, factory unit tests, debug APK — see the PR checks |
+
+Still open after B (planned): editor exports report progress through `ExportService` rather than the render queue's job list (D); the two project stores are listed together but not yet one file format (D, `LegacyProjectImporter`); Studio workspaces open the inherited editor screens rather than one shared open project (C).

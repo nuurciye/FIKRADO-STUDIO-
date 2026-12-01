@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
                     val reclaim = {
                         vm.reclaimProject(onGone = {
                             android.widget.Toast.makeText(this@MainActivity, openFailed, android.widget.Toast.LENGTH_SHORT).show()
-                            navController.popBackStack(Screen.Home.route, inclusive = false)
+                            navController.popBackStack(Screen.ProductionStudio.route, inclusive = false)
                         })
                     }
                     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
@@ -417,12 +417,8 @@ class MainActivity : ComponentActivity() {
                     // The welcome on the very first launch; a file opened from another app goes first.
                     val startRoute = remember {
                         val opening = savedInstanceState == null && openedFile(intent, packageName) != null
-                        // FIKRADO Studio opens on its own home; a file opened from another app goes to the editor's intake.
-                        when {
-                            opening -> Screen.Home.route
-                            appSettings.onboarded -> Screen.ProductionStudio.route
-                            else -> Screen.Welcome.route
-                        }
+                        // FIKRADO Studio opens on its own home (a file opened from another app goes on to the editor).
+                        if (appSettings.onboarded || opening) Screen.ProductionStudio.route else Screen.Welcome.route
                     }
 
                     val studioStore = container.commandStudio
@@ -548,37 +544,9 @@ class MainActivity : ComponentActivity() {
                         com.cuscus.ffmpeggui.erase.LocalMagicErase provides magicErase,
                         com.cuscus.ffmpeggui.command.LocalCommandStudio provides commandStudio,
                     ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = startRoute,
-                    ) {
-                        composable(Screen.Welcome.route) {
-                            val calibration by container.hardwareCalibration.state.collectAsState()
-                            WelcomeScreen(
-                                settings = appSettings,
-                                onChange = settingsRepository::update,
-                                calibration = calibration,
-                                // Not while an export uses FFmpeg and the chip.
-                                canCalibrate = conversionState !is ConversionState.Processing,
-                                onCalibrate = container.hardwareCalibration::start,
-                                onStopCalibration = container.hardwareCalibration::stop,
-                                speechReady = speechModel is SpeechModelStore.State.Ready,
-                                cutoutReady = cutoutModel is SpeechModelStore.State.Ready,
-                                projects = projectCards.orEmpty(),
-                                onDeleteAllProjects = projectStore::deleteAll,
-                                onKeepProjects = projectStore::keepAtMost,
-                                onFinish = { openSmart ->
-                                    settingsRepository.update { it.copy(onboarded = true) }
-                                    // FIKRADO Studio's home becomes the bottom of the stack: back from it leaves the app.
-                                    navController.navigate(Screen.ProductionStudio.route) {
-                                        popUpTo(navController.graph.id) { inclusive = true }
-                                    }
-                                    if (openSmart) navController.navigate(Screen.settingsCategory(SettingsCategory.SMART))
-                                },
-                            )
-                        }
-
-                        composable(Screen.Home.route) {
+                    // The inherited tools page is no longer a screen of its own: it is the
+                    // "Files & tools" workspace of FIKRADO Studio's Studio section (see FikradoShell).
+                    val toolsPage: @Composable (() -> Unit) -> Unit = { goHome ->
                             // Back home: a file of a project may have gone meanwhile.
                             LaunchedEffect(Unit) { projectStore.refresh() }
                             // The compressor and the AI check open on a file already picked.
@@ -616,11 +584,7 @@ class MainActivity : ComponentActivity() {
                                 onDeleteProject = { project -> if (project.drawing) drawingStore.delete(project.id) else projectStore.delete(project.id) },
                                 onCompress = { compressPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
                                 onCheckAi = { aiCheckPicker.launch(arrayOf("image/*", "audio/*", "video/*")) },
-                                onOpenProductionStudio = {
-                                    if (!navController.popBackStack(Screen.ProductionStudio.route, inclusive = false)) {
-                                        navController.navigate(Screen.ProductionStudio.route)
-                                    }
-                                },
+                                onOpenProductionStudio = goHome,
                                 onEditSvg = { uri ->
                                     svgEditor.open(uri)
                                     navController.navigate(Screen.SvgEditor.route)
@@ -644,6 +608,36 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSaveBlank = { spec -> container.blankPresets.save(spec.copy(name = spec.name.ifBlank { blankDefault.format(spec.width, spec.height) })) },
                                 onDeleteBlank = { spec -> container.blankPresets.delete(spec.name) },
+                            )
+                    }
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = startRoute,
+                    ) {
+                        composable(Screen.Welcome.route) {
+                            val calibration by container.hardwareCalibration.state.collectAsState()
+                            WelcomeScreen(
+                                settings = appSettings,
+                                onChange = settingsRepository::update,
+                                calibration = calibration,
+                                // Not while an export uses FFmpeg and the chip.
+                                canCalibrate = conversionState !is ConversionState.Processing,
+                                onCalibrate = container.hardwareCalibration::start,
+                                onStopCalibration = container.hardwareCalibration::stop,
+                                speechReady = speechModel is SpeechModelStore.State.Ready,
+                                cutoutReady = cutoutModel is SpeechModelStore.State.Ready,
+                                projects = projectCards.orEmpty(),
+                                onDeleteAllProjects = projectStore::deleteAll,
+                                onKeepProjects = projectStore::keepAtMost,
+                                onFinish = { openSmart ->
+                                    settingsRepository.update { it.copy(onboarded = true) }
+                                    // FIKRADO Studio's home becomes the bottom of the stack: back from it leaves the app.
+                                    navController.navigate(Screen.ProductionStudio.route) {
+                                        popUpTo(navController.graph.id) { inclusive = true }
+                                    }
+                                    if (openSmart) navController.navigate(Screen.settingsCategory(SettingsCategory.SMART))
+                                },
                             )
                         }
 
@@ -717,6 +711,7 @@ class MainActivity : ComponentActivity() {
                             }
                             ProductionStudioRoute(
                                 container = container,
+                                toolsPage = toolsPage,
                                 links = com.cuscus.ffmpeggui.fikrado.StudioLinks(
                                     editorProjects = if (appSettings.saveProjects) (projectCards.orEmpty() + drawingCards).sortedByDescending { it.editedAtMs } else emptyList(),
                                     openEditorProject = { project -> openEditorProject(project) },
@@ -736,7 +731,6 @@ class MainActivity : ComponentActivity() {
                                     settings = { navController.navigate(Screen.Settings.route) },
                                     smartSettings = { navController.navigate(Screen.settingsCategory(SettingsCategory.SMART)) },
                                     about = { navController.navigate(Screen.About.route) },
-                                    allTools = { navController.navigate(Screen.Home.route) },
                                 ),
                                 onBack = { if (!navController.popBackStack()) finish() },
                             )
@@ -1330,7 +1324,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNewConversion = {
                                     vm.resetConversionState()
-                                    navController.popBackStack(Screen.Home.route, false)
+                                    navController.popBackStack(Screen.ProductionStudio.route, false)
                                 },
                                 onBackToEditor = {
                                     vm.resetConversionState()
