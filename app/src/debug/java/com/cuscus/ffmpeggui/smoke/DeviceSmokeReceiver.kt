@@ -162,8 +162,16 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         put("id", s.jobId.value).put("kind", s.kind.name).put("status", s.status.name).put("attempt", s.attempt)
             .put("outputUri", s.outputUri).put("issues", JSONArray(s.issues.map { "${it.code}: ${it.message}" }))
 
+    /** Native heap in use (KB) after a GC and a short pause: one sample per step, to tell growth per export from a plateau. */
+    private suspend fun nativeKb(): Long {
+        System.gc(); delay(1_500)
+        return Debug.getNativeHeapAllocatedSize() / 1024
+    }
+
     private suspend fun queue(app: FfmpegGuiApp, out: JSONObject) {
         val engine = app.container.fikradoEngine
+        val heap = JSONArray().put(JSONObject().put("step", "before").put("nativeKb", nativeKb()))
+        out.put("nativeHeapSteps", heap)
         val source = input(app)
         val durationMs = 10_000L
 
@@ -185,6 +193,7 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         val duplicate = engine.convert(editorJob(app, source, editorMs), label = "smoke-editor", dedupeKey = "smoke:editor")
         val editorOutcome = first.await()
         val editorTookMs = SystemClock.elapsedRealtime() - t0
+        heap.put(JSONObject().put("step", "after editor export").put("nativeKb", nativeKb()))
         out.put("editor", JSONObject()
             .put("outcome", editorOutcome.toString())
             .put("ms", editorTookMs)
@@ -207,9 +216,11 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         out.put("cancelQueued", engine.cancel(last))
         val ends = submitted.take(2).map { awaitEnd(app, it.queuedJob!!.jobId, 300_000) }
         out.put("rendersMs", SystemClock.elapsedRealtime() - t1)
+        heap.put(JSONObject().put("step", "after 2 renders").put("nativeKb", nativeKb()))
         out.put("renders", JSONArray(ends.map { JSONObject().job(it).put("bytes", it.outputUri?.let { u -> size(app, u) } ?: -1) }))
         val retry = engine.retry(last)
         out.put("retry", if (retry == null) JSONObject.NULL else JSONObject().job(awaitEnd(app, retry.jobId, 300_000)))
+        heap.put(JSONObject().put("step", "after 3rd render").put("nativeKb", nativeKb()))
 
         // 4. Cancel a running render.
         val running = engine.render(story(source, "smoke-cancel", durationMs), mediaStoreTarget(app, "fikrado-smoke-cancel-${System.currentTimeMillis()}.mp4").toString())
@@ -218,6 +229,13 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         delay(500)
         out.put("cancelRunning", engine.cancel(runningId))
         out.put("cancelRunningState", JSONObject().job(awaitEnd(app, runningId, 60_000)))
+        heap.put(JSONObject().put("step", "after cancelled render").put("nativeKb", nativeKb()))
+        // Two more identical renders: does the native heap keep growing per export?
+        repeat(2) { k ->
+            val r = engine.render(story(source, "smoke-extra-$k", 10_000L), mediaStoreTarget(app, "fikrado-smoke-extra-$k-${System.currentTimeMillis()}.mp4").toString())
+            awaitEnd(app, r.queuedJob!!.jobId, 300_000)
+            heap.put(JSONObject().put("step", "after extra render ${k + 1}").put("nativeKb", nativeKb()))
+        }
     }
 
     private suspend fun long(app: FfmpegGuiApp, out: JSONObject) {

@@ -186,8 +186,16 @@ for i in 1 2 3 4 5; do
 done
 tap "Projects"; tap "＋ Cusub"; sleep 3; shot "06-blank-production"
 check "a new production opens in the Studio workspaces" "screen_has '‹ Projects'"
+# The workspace tabs are one scrolling row: swipe it left when a tab is off screen.
+tap_in_row() {
+  tap "$1" && return 0
+  local xy; xy=$(find_xy "$2"); [ -z "$xy" ] && return 1
+  set -- "$1" "$2" $xy
+  adb shell input swipe "$3" "$4" $(( $3 > 700 ? $3 - 700 : 20 )) "$4" 300; sleep 1
+  tap "$1"
+}
 for ws in Scene Video Effects Motion Audio Typography Render; do
-  if tap "$ws"; then pass "workspace $ws opens"; shot "07-ws-$ws"; else fail "workspace $ws not found"; fi
+  if tap_in_row "$ws" Audio; then pass "workspace $ws opens"; shot "07-ws-$ws"; else fail "workspace $ws not found"; fi
 done
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 3; shot "08-rotated"
