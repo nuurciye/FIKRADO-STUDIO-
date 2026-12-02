@@ -104,7 +104,19 @@ No feature is removed. "Tests" lists what must stay green or be added.
 | Migration on a device, originals unchanged, projects open | `scripts/device-smoke.sh` | CI "Android emulator smoke test", artifact `fikrado-device-smoke` |
 | Navigation, rotation, background | same | same |
 | One export queue with real FFmpeg, process death | same + debug-only `DeviceSmokeReceiver` | same |
-| Real phone | `docs/ANDROID_TEST_CHECKLIST.md` | **open**: not yet run on a physical device |
+| Real phone | `docs/ANDROID_TEST_CHECKLIST.md` | Galaxy S24 Ultra: navigation, import, editing, export, background, persistence reported OK by the owner |
+
+## Render reliability (Phase F)
+
+| Feature | Where | Status |
+|---|---|---|
+| Foreground service for the whole export queue (renders too) | `AndroidExportNotifier.attachQueue`, `ExportService` | **done**, emulator-tested |
+| Cancel from the notification | `ExportService` → queue `cancel` | **done**, emulator-tested |
+| INTERRUPTED status, retry from the beginning | `RenderQueue` | **done**, JVM + emulator |
+| Half-written outputs removed at restart | `InFlightOutputs` / `ConversionEngine` | **done**, JVM + emulator |
+| Concurrent staging sessions kept | `CacheSourceStager` | **done** |
+| Renders survive swiping the app away | `ExportService.onTaskRemoved` | done; to verify on the S24 Ultra |
+| Real device | `docs/S24_ULTRA_RENDER_CHECKLIST.md` | **open** |
 
 ## Not migrated
 

@@ -147,6 +147,7 @@ but is off by default. The official logo/icon files are used as delivered, never
 | C | One open project = one shared workspace: `core.fikrado.workspace.WorkspaceSession` (source of truth) + `WorkspaceAutosave`; Studio workspaces Scene · Video · Effects · Motion · Audio · Typography · Render as views of it (`StudioWorkspaceHost`); safe switching/closing; open project restored after the system closes the app; project finishing options in `metadata.properties` (optional, backward compatible) | **Done** — see §9 |
 | D | One canonical project document for every project (`ProductionProject.legacySource`, `ProjectDocuments`), safe journalled migration of editor projects and drawings (`LegacyProjectMigrator`, real-format fixtures), one export queue for production renders and editor exports (`RenderQueue` + `QueueTask`, `FikradoEngine.convert/retry`), duplicate-job refusal, retry, interrupted-export recovery | **Done** — see §10 |
 | E | Verification and release readiness: workspace verification tests, on-device smoke test in CI (Android 14 emulator: migration, navigation, seven workspaces, rotation, background, one export queue with real FFmpeg, process death), performance measurements, two defects fixed (render destination permission across restarts, test fixture fidelity), manual real-device checklist | **Done, with the limits in §11** — real-phone testing still open |
+| F | Production render reliability: the one export queue keeps the app in the foreground (media processing service) with one notification for editor exports and production renders, Cancel from the notification, INTERRUPTED status (never resumed, never shown as done, retry restarts from the beginning), half-written outputs removed at restart, staging of concurrent jobs no longer wiped, swiping the app away no longer stops renders | **Done** — see §12; real-device run on the S24 Ultra still to be reported |
 
 Each phase lands as its own reviewed change with CI green; nothing is marked done until it builds and its tests pass.
 
@@ -451,3 +452,94 @@ Export quality was not changed. Thermal behaviour cannot be measured on an emula
 - The emulator's own launcher sometimes stops responding on the CI host; the smoke script closes that system
   dialog and notes it in its report.
 - Pre-existing compiler deprecation warnings in inherited code are unchanged; none comes from Phase D/E code.
+
+---
+
+## 12. Phase F — production render reliability
+
+Still one queue (`RenderQueue`), one engine (`FikradoEngine`), one FFmpeg backend. What changed is how the
+queue survives the Android lifecycle.
+
+### Foreground service
+
+| Before | Phase F |
+|---|---|
+| Only editor exports had a foreground service (`ExportService`, started by the editor's view model) | `AndroidExportNotifier.attachQueue` follows `FikradoEngine.jobs`: while **any** job is queued or running, `ExportService` holds the foreground, for editor exports and production renders alike |
+| Production renders ran without one: Android could stop them in the background | Same service and notification for renders |
+| Swiping the app away cancelled the export | The queue goes on; Cancel is in the notification. (An export the editor was still preparing ends with the editor screen, as before.) |
+| Android 15's 6-hour limit cancelled the export | The running job becomes INTERRUPTED (retryable), not "cancelled by the user" |
+
+- Type: `mediaProcessing` on Android 15+ (target SDK 37), `dataSync` before; both declared with their permissions
+  (`FOREGROUND_SERVICE_MEDIA_PROCESSING`, `FOREGROUND_SERVICE_DATA_SYNC`); `POST_NOTIFICATIONS` is asked before a
+  production render too (`rememberNotificationsFirst`, the editor's flow). Without the permission the render still
+  runs; only the notification is missing.
+- The notification shows the running job: its name, stage (the queue record now carries the stage), percentage,
+  time left, "· N more in the queue", and **Cancel** (cancels that job in the queue). The editor's own preparing
+  steps and transcripts (not queue jobs) keep their notification through the same notifier.
+- The service is let go only when neither the queue nor the editor has work.
+- If Android refuses to start a foreground service (app already in the background), a plain notification is shown
+  and the job still runs, without the foreground guarantee.
+
+### Interruption and recovery
+
+- New status **INTERRUPTED** (terminal, never a success): a job that was RUNNING when the process died, or that
+  reached Android's time limit.
+- At restart: production renders that were RUNNING → INTERRUPTED with a reason; those still QUEUED (never started)
+  run. Editor exports that were queued or running → INTERRUPTED (their work lived in the dead process; export again
+  from the editor). Nothing is resumed mid-file: FFmpeg cannot continue a half-written MP4.
+- **Retry** (`retry`) works for FAILED, CANCELLED and INTERRUPTED: a new attempt (`~retry<n>`), from the beginning,
+  the first record kept as history.
+- **Half-written outputs:** `ConversionEngine` notes the file FFmpeg is writing (`InFlightOutputs`,
+  `files/fikrado-queue/in-flight.txt`) and forgets it when it is complete or removed. At the next start, anything
+  still noted is deleted (only inside the app's own folders) before any export runs.
+- **Staging:** `CacheSourceStager` used to delete every other staging folder whenever one was opened (it assumed one
+  conversion at a time). With renders running in the background while the user edits, a part rendered for the
+  editor could wipe the staged sources of the running export. Now only folders of sessions not open in this process
+  (left by a dead process) are removed.
+- A render's destination picked in the system file picker keeps its write permission across a restart (Phase E);
+  after an interruption the file there may be incomplete until the job is retried; it is never reported as done.
+
+### What resumes after what (tested on the emulator, §12 evidence)
+
+| Event | Editor export | Production render |
+|---|---|---|
+| Home / other apps / screen off | continues (foreground service) | continues (foreground service) |
+| App swiped away from Recents | stops (its editor screen ends) | continues |
+| Cancel in the notification or the queue | cancelled | cancelled |
+| Process killed (low memory, Force stop) | INTERRUPTED, export again from the editor | INTERRUPTED, **Retry** renders it again from 0 |
+| Android's 6-hour limit (Android 15+) | INTERRUPTED | INTERRUPTED, retryable |
+
+### Evidence (CI emulator, Android 15 x86_64, `scripts/device-smoke.sh`)
+
+Everything from Phase E, plus: a 4-minute production render holds a foreground service of type media processing
+with the ongoing export notification; the app is navigated while it renders; Home and screen off — still rendering,
+same process, finished; the service is let go when the queue is empty; a render cancelled from the notification's
+Cancel button; a render killed with `kill -9`: INTERRUPTED (with the editor export queued behind it), its half-written
+output removed at restart, Retry renders it again from the beginning (attempt 2, complete file).
+
+JVM: `RenderQueueTest` (restart → INTERRUPTED, queued renders run, retry), `UnifiedRenderQueueTest` (time-limit
+interrupt, retry), `ConversionEngineTest` (output noted only while written; failed/cancelled forgotten; half-written
+outputs removed at the next start, never outside the app's folders).
+
+### Performance
+
+Export settings and quality are unchanged (same encoders, CRF, resolution, frame rate). One FFmpeg at a time for
+exports (the queue's single worker). Emulator figures are in the Phase F report; memory after exports ~195 MB PSS.
+
+### APK size (investigation, nothing removed)
+
+Debug APK 256 MB. Compressed share: dex 101 MB (39 %, the debug build is not shrunk; release already runs R8 with
+resource shrinking), `lib/x86_64` 75 MB (29 %, only emulators and Chromebooks need it), `lib/arm64-v8a` 60 MB (23 %),
+`assets/effects` 15 MB. Largest native libraries (both ABIs): ONNX Runtime 63 MB, libavcodec 36 MB, libavfilter
+12 MB, sherpa-onnx 10 MB. Safe options, none applied yet: (1) publish an Android App Bundle or ABI-split APKs, so a
+phone downloads only arm64 (about −75 MB); (2) measure the release APK, where R8 already shrinks the dex; (3) ONNX
+Runtime as an on-demand feature module for the AI tools; (4) check `assets/effects` for unused entries.
+
+### Known limitations
+
+- An interrupted render restarts from 0 (no mid-file resume).
+- Editor exports are not retryable after a process death (their job is built by the editor; export again).
+- Editor exports still end when the app is swiped away from Recents (they belong to the editor screen).
+- OEM battery managers (Samsung "Optimised"/"Deep sleeping apps") can still stop a foreground service; to be checked
+  on the S24 Ultra (`docs/S24_ULTRA_RENDER_CHECKLIST.md`).
+- Packed outputs (videos split into parts) are cleaned by the engine on failure but not by the restart check.

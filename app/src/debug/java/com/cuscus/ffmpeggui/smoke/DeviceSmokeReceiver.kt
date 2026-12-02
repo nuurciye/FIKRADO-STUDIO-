@@ -305,7 +305,7 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
     private suspend fun start(app: FfmpegGuiApp, out: JSONObject, name: String) {
         val engine = app.container.fikradoEngine
         val target = mediaStoreTarget(app, "fikrado-smoke-$name-${System.currentTimeMillis()}.mp4")
-        val result = engine.render(longStory(input(app), "smoke-$name", if (name == "background") 4 else 1), target.toString())
+        val result = engine.render(longStory(input(app), "smoke-$name", 4), target.toString())
         out.put("accepted", result.accepted).put("issues", JSONArray(result.planning.issues.map { "${it.code}: ${it.message}" }))
         val id = result.queuedJob!!.jobId
         withTimeout(120_000) { engine.jobs.first { jobs -> jobs.any { it.jobId == id && it.status == RenderJobStatus.RUNNING } } }
