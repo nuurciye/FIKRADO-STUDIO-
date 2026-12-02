@@ -46,7 +46,7 @@
     "gif": { "fps": 12, "width": 480 },
     "imageEdit": { "strokes": [] },
     "audioClips": [
-      { "id": "a1", "uri": "content://com.android.providers.media.documents/document/audio%3A311", "name": "waves.m4a", "span": { "startMs": 0, "endMs": 11400 }, "volume": 0.35, "muted": false, "fadeInSeconds": 1.0, "fadeOutSeconds": 2.0 }
+      { "id": "a1", "uri": "content://com.android.providers.media.documents/document/audio%3A311", "name": "waves.m4a", "span": { "startMs": 0, "trimStartMs": 0, "trimEndMs": 11400, "fileDurationMs": 11400, "speed": 1.0, "repeats": 1 }, "volume": 0.35, "muted": false, "fadeInSeconds": 1.0, "fadeOutSeconds": 2.0 }
     ],
     "textOverlays": [
       { "id": "t1", "text": "Maalin xeeb ah", "startMs": 500, "endMs": 4000, "x": 0.5, "y": 0.8, "look": { "font": "Inter", "sizeSp": 42, "color": "#FFF5EBDD" } }

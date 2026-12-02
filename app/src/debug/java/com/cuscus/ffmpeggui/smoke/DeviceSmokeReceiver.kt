@@ -144,12 +144,13 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         ))),
     )
 
-    private fun editorJob(source: Uri, durationMs: Long) = ConversionJob(
+    /** As the editor makes it (ConversionViewModel.withEncoders): the settings' encoders, x264 at their speed. */
+    private fun editorJob(app: FfmpegGuiApp, source: Uri, durationMs: Long) = ConversionJob(
         request = ConversionRequest(
             format = OutputFormat.MP4,
             inputFileName = "smoke-editor.mp4",
             sources = listOf(SourceInfo(durationMs = durationMs, width = 1920, height = 1080, hasAudio = true, frameRate = 30f)),
-        ),
+        ).let { it.copy(encoding = it.encoding.copy(hardwareEncoder = null, cpuSpeed = app.container.settingsRepository.current.cpuSpeed)) },
         sources = MediaSources(inputs = listOf(NamedSource(source.toString(), "input.mp4"))),
     )
 
@@ -168,16 +169,20 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
 
         // 1. An editor export through the queue, with its progress.
         val progress = mutableListOf<Float>()
+        val ffmpegLog = ArrayDeque<String>()
         val editorMs = 60_000L // the whole input file
         val t0 = SystemClock.elapsedRealtime()
         val first = scope.async {
-            engine.convert(editorJob(source, editorMs), label = "smoke-editor", dedupeKey = "smoke:editor") { e ->
+            engine.convert(editorJob(app, source, editorMs), label = "smoke-editor", dedupeKey = "smoke:editor") { e ->
                 if (e is com.cuscus.ffmpeggui.core.engine.ConversionEvent.Progress) synchronized(progress) { progress += e.fraction }
+                if (e is com.cuscus.ffmpeggui.core.engine.ConversionEvent.LogLine) synchronized(ffmpegLog) {
+                    ffmpegLog.addLast(e.text); while (ffmpegLog.size > 40) ffmpegLog.removeFirst()
+                }
             }
         }
         delay(300)
         // 2. The same export again while the first is queued or running: refused.
-        val duplicate = engine.convert(editorJob(source, editorMs), label = "smoke-editor", dedupeKey = "smoke:editor")
+        val duplicate = engine.convert(editorJob(app, source, editorMs), label = "smoke-editor", dedupeKey = "smoke:editor")
         val editorOutcome = first.await()
         val editorTookMs = SystemClock.elapsedRealtime() - t0
         out.put("editor", JSONObject()
@@ -186,6 +191,7 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
             .put("bytes", (editorOutcome as? ConversionOutcome.Success)?.outputPath?.let { size(app, it) } ?: -1)
             .put("progressEvents", progress.size)
             .put("lastProgress", progress.lastOrNull() ?: -1f)
+            .put("log", JSONArray(synchronized(ffmpegLog) { ffmpegLog.toList() }))
             .put("duplicateRefused", (duplicate as? ConversionOutcome.Failure)?.reason == FailureReason.ALREADY_EXPORTING))
 
         // 3. Three production renders queued at once: they run one after another.
@@ -220,7 +226,7 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         val target = mediaStoreTarget(app, "fikrado-smoke-long-${System.currentTimeMillis()}.mp4")
         val result = engine.render(story(source, "smoke-long", 60_000L), target.toString())
         out.put("renderJob", result.queuedJob?.jobId?.value).put("target", target.toString())
-        scope.launch { engine.convert(editorJob(source, 10_000L), label = "smoke-long-editor", dedupeKey = "smoke:long-editor") }
+        scope.launch { engine.convert(editorJob(app, source, 10_000L), label = "smoke-long-editor", dedupeKey = "smoke:long-editor") }
         val id = result.queuedJob!!.jobId
         withTimeout(120_000) { engine.jobs.first { jobs -> jobs.any { it.jobId == id && it.status == RenderJobStatus.RUNNING } } }
         delay(1_500)

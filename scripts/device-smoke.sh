@@ -41,11 +41,13 @@ push_app() {
 }
 
 # Taps the element whose text or content description is $1 (exact), from a UI dump.
-tap() {
+dump_ui() {
   adb shell uiautomator dump /sdcard/ui.xml > "$OUT/dump.log" 2>&1 < /dev/null
   adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null < /dev/null
-  local xy
-  xy=$(python3 - "$1" "$OUT/ui.xml" <<'PY'
+}
+# Centre of the element whose text or content description is exactly $1, from the last dump.
+find_xy() {
+  python3 - "$1" "$OUT/ui.xml" <<'PY'
 import re, sys
 label, path = sys.argv[1], sys.argv[2]
 try:
@@ -60,12 +62,29 @@ for node in re.finditer(r'<node [^>]*>', xml):
         if b:
             x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
 PY
-)
+}
+# The emulator's own apps (launcher, System UI) sometimes stop responding on a slow CI host:
+# their dialog is closed so that it does not cover the app under test.
+clear_system_dialogs() {
+  local i
+  for i in 1 2 3; do
+    dump_ui
+    grep -q "isn&apos;t responding\|isn't responding" "$OUT/ui.xml" 2>/dev/null || return 0
+    local xy; xy=$(find_xy "Close app"); [ -z "$xy" ] && xy=$(find_xy "Wait")
+    [ -n "$xy" ] && adb shell input tap $xy
+    note "   (closed a system 'not responding' dialog)"
+    sleep 2
+  done
+}
+# Taps the element whose text or content description is $1 (exact).
+tap() {
+  clear_system_dialogs
+  local xy; xy=$(find_xy "$1")
   if [ -n "$xy" ]; then adb shell input tap $xy; sleep 1.5; return 0; fi
-  echo "   (tap '$1': not found; dump: $(tr -d '\r\n' < "$OUT/dump.log" | cut -c1-160); $(grep -o 'text="[^"]\+"' "$OUT/ui.xml" 2>/dev/null | head -12 | tr '\n' ' '))"
+  echo "   (tap '$1': not found; dump: $(tr -d '\r\n' < "$OUT/dump.log" | cut -c1-120); $(grep -o 'text="[^"]\+"' "$OUT/ui.xml" 2>/dev/null | head -12 | tr '\n' ' '))"
   return 1
 }
-screen_has() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -q "$1"; }
+screen_has() { clear_system_dialogs; grep -q "$1" "$OUT/ui.xml"; }
 
 # Waits for files/smoke/$1.json (the receiver's result), up to $2 seconds.
 await_smoke() {
@@ -129,8 +148,8 @@ smoke PROJECTS
 if await_smoke PROJECTS 60; then
   check "migration run again: nothing changed (idempotent)" "[ \"\$(json PROJECTS 'sum(1 for m in d[\"migration\"] if m[\"changed\"])')\" = 0 ]"
   check "3 editor projects open through ProjectStore (canonical)" "[ \"\$(json PROJECTS 'sum(1 for e in d[\"editorOpened\"] if e[\"opened\"])')\" = 3 ]"
-  check "migrated editor project keeps its media references (2 sources, 1 sound)" "[ \"\$(json PROJECTS '[(e[\"sources\"], e[\"sounds\"]) for e in d[\"editorOpened\"] if e[\"name\"]==\"beach-day.mp4\"][0]')\" = '(2, 1)' ]"
-  check "migrated editor project keeps lastExport" "json PROJECTS '[e[\"lastExport\"] for e in d[\"editorOpened\"] if e[\"name\"]==\"beach-day.mp4\"][0]' | grep -q beach-day_edit.mp4"
+  check "migrated editor project keeps its media references (2 sources, 1 sound)" "[ \"\$(json PROJECTS '[(e[\"sources\"], e[\"sounds\"]) for e in d[\"editorOpened\"] if e.get(\"name\")==\"beach-day.mp4\"][0]')\" = '(2, 1)' ]"
+  check "migrated editor project keeps lastExport" "json PROJECTS '[e[\"lastExport\"] for e in d[\"editorOpened\"] if e.get(\"name\")==\"beach-day.mp4\"][0]' | grep -q beach-day_edit.mp4"
   check "the SVG drawing opens with its name" "[ \"\$(json PROJECTS '[e[\"name\"] for e in d[\"drawingOpened\"]][0]')\" = 'Bandhig – Ember dot' ]"
 else
   fail "PROJECTS smoke did not finish"
