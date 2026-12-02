@@ -247,6 +247,14 @@ fun ProductionStudioRoute(
                 val result = exports.render(latest, uri.toString(), options)
                 val queued = result.queuedJob
                 if (result.accepted && queued != null) {
+                    // The render may be taken up again after the app was stopped (the queue keeps it):
+                    // it can then still write the chosen file only if the permission was kept.
+                    runCatching {
+                        context.contentResolver.takePersistableUriPermission(
+                            uri,
+                            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                        )
+                    }
                     submitError = null
                     exportJobId = queued.jobId.value
                 } else {
@@ -260,6 +268,23 @@ fun ProductionStudioRoute(
                 exportJobId = null
                 submitError = failure.message ?: "The video could not be started."
             }
+        }
+    }
+
+    // A destination kept for a render that has ended (done, failed or cancelled) is given back.
+    LaunchedEffect(jobs) {
+        val ended = jobs.filter { !it.isActive && it.kind == com.cuscus.ffmpeggui.core.production.render.RenderJobKind.PRODUCTION }
+            .mapNotNull { it.dedupeKey?.removePrefix("output:") }.toSet()
+        val stillUsed = jobs.filter { it.isActive }.mapNotNull { it.dedupeKey?.removePrefix("output:") }.toSet()
+        withContext(Dispatchers.IO) {
+            context.contentResolver.persistedUriPermissions
+                .filter { it.isWritePermission && it.uri.toString() in ended && it.uri.toString() !in stillUsed }
+                .forEach { kept ->
+                    runCatching {
+                        // Only the write access: a read access may belong to the file imported as media since.
+                        context.contentResolver.releasePersistableUriPermission(kept.uri, android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }
+                }
         }
     }
 
