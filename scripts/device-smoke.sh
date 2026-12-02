@@ -197,7 +197,9 @@ tap_in_row() {
   tap "$1" && return 0
   local xy; xy=$(find_xy "$2"); [ -z "$xy" ] && return 1
   set -- "$1" "$2" $xy
-  adb shell input swipe "$3" "$4" $(( $3 > 700 ? $3 - 700 : 20 )) "$4" 300; sleep 1
+  adb shell input swipe "$3" "$4" 20 "$4" 400; sleep 1.5
+  tap "$1" && return 0
+  adb shell input swipe "$3" "$4" 20 "$4" 400; sleep 1.5
   tap "$1"
 }
 for ws in Scene Video Effects Motion Audio Typography Render; do
@@ -267,10 +269,14 @@ if await_smoke START_BG 300; then
   adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
   for t in Library Projects Studio; do tap "$t" > /dev/null || true; done
   status_json
-  check "navigating the app does not disturb the render" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$BG_JOB\"][0]')\" = RUNNING ]"
+  check "navigating the app does not disturb the render (still running)" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$BG_JOB\"][0]')\" = RUNNING ]"
   # Home, then the screen off (locked), until the render ends.
   adb shell input keyevent HOME; sleep 1
   adb shell input keyevent KEYCODE_SLEEP
+  sleep 5
+  status_json
+  check "still rendering after Home and screen off" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$BG_JOB\"][0]')\" = RUNNING ]"
+  note "   progress with the screen off: $(json STATUS '[round(j["progress"]*100) for j in d["jobs"] if j["id"]=="'"$BG_JOB"'"][0]')%"
   BG_END=""
   for i in $(seq 1 60); do
     sleep 10

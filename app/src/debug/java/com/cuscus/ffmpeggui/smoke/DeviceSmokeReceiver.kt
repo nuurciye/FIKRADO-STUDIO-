@@ -148,6 +148,21 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
     )
 
     /** As the editor makes it (ConversionViewModel.withEncoders): the settings' encoders, x264 at their speed. */
+    /** [times] × the 60 s input one after another: a render long enough to outlast the background steps. */
+    private fun longStory(source: Uri, id: String, times: Int): ProductionProject {
+        val one = 60_000L
+        val total = one * times
+        return ProductionProject(
+            id = ProjectId(id), name = "Smoke $id", profile = ProductionProfile.DOCUMENTARY,
+            settings = ProductionSettings(1080, 1920, 30),
+            assets = listOf(ProductionAsset(AssetId("v"), AssetKind.VIDEO, source.toString(), "input.mp4", durationMs = one)),
+            scenes = listOf(ProductionScene(SceneId("s"), "Scene", total,
+                (0 until times).map { i -> ProductionLayer(LayerId("l$i"), LayerKind.VIDEO, i * one, one, AssetId("v")) } +
+                    ProductionStoryTextLayer.caption(total),
+            )),
+        )
+    }
+
     private fun editorJob(app: FfmpegGuiApp, source: Uri, durationMs: Long) = ConversionJob(
         request = ConversionRequest(
             format = OutputFormat.MP4,
@@ -290,7 +305,8 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
     private suspend fun start(app: FfmpegGuiApp, out: JSONObject, name: String) {
         val engine = app.container.fikradoEngine
         val target = mediaStoreTarget(app, "fikrado-smoke-$name-${System.currentTimeMillis()}.mp4")
-        val result = engine.render(story(input(app), "smoke-$name", 60_000L), target.toString())
+        val result = engine.render(longStory(input(app), "smoke-$name", if (name == "background") 4 else 1), target.toString())
+        out.put("accepted", result.accepted).put("issues", JSONArray(result.planning.issues.map { "${it.code}: ${it.message}" }))
         val id = result.queuedJob!!.jobId
         withTimeout(120_000) { engine.jobs.first { jobs -> jobs.any { it.jobId == id && it.status == RenderJobStatus.RUNNING } } }
         out.put("job", id.value).put("pid", android.os.Process.myPid())
