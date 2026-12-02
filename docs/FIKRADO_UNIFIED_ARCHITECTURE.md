@@ -146,7 +146,7 @@ but is off by default. The official logo/icon files are used as delivered, never
 | B | One FIKRADO Engine API for every render (`core.fikrado.engine.FikradoEngine` + `DefaultFikradoEngine`: editor exports via `convert`, productions via `render`/queue, one backend); one project list (`core.fikrado.projects.ProjectCatalog` over the three stores, read-only); one navigation (`FikradoShell`: Home · Projects · Studio · Library · Templates · Settings); the inherited tools page folded into Studio › Files & tools and removed as a destination | **Done** — see §8 |
 | C | One open project = one shared workspace: `core.fikrado.workspace.WorkspaceSession` (source of truth) + `WorkspaceAutosave`; Studio workspaces Scene · Video · Effects · Motion · Audio · Typography · Render as views of it (`StudioWorkspaceHost`); safe switching/closing; open project restored after the system closes the app; project finishing options in `metadata.properties` (optional, backward compatible) | **Done** — see §9 |
 | D | One canonical project document for every project (`ProductionProject.legacySource`, `ProjectDocuments`), safe journalled migration of editor projects and drawings (`LegacyProjectMigrator`, real-format fixtures), one export queue for production renders and editor exports (`RenderQueue` + `QueueTask`, `FikradoEngine.convert/retry`), duplicate-job refusal, retry, interrupted-export recovery | **Done** — see §10 |
-| E | Render regression, "no legacy front door" check, release build | Planned |
+| E | Verification and release readiness: workspace verification tests, on-device smoke test in CI (Android 14 emulator: migration, navigation, seven workspaces, rotation, background, one export queue with real FFmpeg, process death), performance measurements, two defects fixed (render destination permission across restarts, test fixture fidelity), manual real-device checklist | **Done, with the limits in §11** — real-phone testing still open |
 
 Each phase lands as its own reviewed change with CI green; nothing is marked done until it builds and its tests pass.
 
@@ -295,7 +295,7 @@ Runs at every start (`AppContainer`, IO), idempotent: only what is not migrated 
 
 The older readers (`ProjectStore.read` of `project.json`, `SvgDrawingStore` of `drawing.svg`) are **kept**: they
 serve every project that is not canonical. They are removed only after compatibility is demonstrated on real
-installs (Phase E decides).
+installs. Phase E decision: they stay (see §11).
 
 ### One export queue
 
@@ -348,3 +348,106 @@ restored as failed; older stored jobs read with defaults; through `DefaultFikrad
 behind a render, duplicate refused, caller cancellation cancels the job, failures recorded.
 Existing `RenderQueueTest`, `RenderJobStoreTest`, `FikradoEngineTest`, `WorkspaceSessionTest`, `ProjectCatalogTest`
 unchanged and passing.
+
+---
+
+## 11. Phase E — verification and release readiness
+
+No new architecture. What was added is verification, plus two defects fixed on evidence.
+
+### Final architecture status
+
+| Concern | One of it | Where |
+|---|---|---|
+| Project model | `ProductionProject` (with `legacySource` for editor projects and drawings) | `core.production.model` |
+| Document owner | `ProjectDocuments` (one lock, one repository) | `core.production.migration` |
+| Migration | `LegacyProjectMigrator` v1 (journal, verify, retry, rollback) | same |
+| Open project | `WorkspaceSession` (+ `WorkspaceAutosave`) | `core.fikrado.workspace` |
+| Project list | `ProjectCatalog` | `core.fikrado.projects` |
+| Engine | `FikradoEngine` / `DefaultFikradoEngine` (FFmpeg backend) | `core.fikrado.engine` |
+| Export queue | `RenderQueue` (renders + editor exports) | `core.production.render` |
+| Navigation | `FikradoShell` (six tabs), Studio workspaces (seven) | `app/fikrado` |
+
+The older readers of `project.json` / `drawing.svg` remain, by design, for projects that are not canonical
+(failed or rolled back migrations). They are no front door: nothing new is written through them except saves of
+such a project.
+
+### Evidence
+
+**JVM (CI job "Core JVM tests and Android app compile"):** all core tests (`:core:test`), including
+`LegacyProjectMigrationTest` (14), `UnifiedRenderQueueTest` (11), `StudioWorkspacesVerificationTest` (3, new: an
+edit through each of the seven workspaces with the exact operation its screen performs, seen by the others,
+autosaved through `ProjectDocuments`, identical after close and reopen; safe switching with unsaved work and with a
+failing save; the Render workspace renders exactly what the others made), app compile, factory tests, `assembleDebug`.
+
+**Device (CI job "Android emulator smoke test", `scripts/device-smoke.sh`, Android 14 x86_64 emulator, 4 cores,
+4 GB):** the debug APK is installed; legacy fixtures in their real on-disk format are seeded before the first start;
+the app is then driven over adb (UI taps from accessibility dumps) and through a debug-only harness
+(`app/src/debug/.../smoke/DeviceSmokeReceiver.kt`, not in release builds) that calls the real app objects.
+50 checks, all passing in the final run, among them:
+
+- migration on the device: 4 verified, 2 broken originals reported as FAILED; the 7 original files byte-for-byte
+  unchanged (SHA-256 before/after); canonical documents unchanged by 3 restarts and a second run; migrated editor
+  projects open through `ProjectStore` with their sources, sound and `lastExport`; the drawing opens with its name;
+- UI: onboarding, the six tabs, the Projects list (migrated projects, the "could not be migrated" panel), a migrated
+  editor project opened in the editor, a new production through all seven workspaces, rotation keeps the workspace
+  and the process (no restart), 10 s in the background and back to the same workspace;
+- one export queue with real FFmpeg (60 s 1920×1080 H.264 test video): editor export with progress, duplicate
+  refused, three renders queued, duplicate output refused, a queued render cancelled then retried (attempt 2), a
+  running render cancelled;
+- process killed (`kill -9`) during a render: after restart the editor export is shown FAILED/interrupted and the
+  production render is re-queued and completes;
+- no FATAL EXCEPTION, no ANR.
+
+### What resumes after the app is stopped (tested)
+
+| Job | Backgrounded (app still alive) | Process killed |
+|---|---|---|
+| Editor export | Continues; `ExportService` keeps the app in the foreground with a notification | Not resumed: shown FAILED "interrupted"; export again from the editor |
+| Production render | Continues while Android keeps the process; **no foreground service**, so Android may stop it | Re-queued at the next start and **rendered again from the beginning** (tested); a destination chosen in the file picker stays writable (persisted permission, fixed in this phase; picker path not in the automated test) |
+
+Nothing resumes mid-file.
+
+### Performance (emulator, not a phone; software GPU)
+
+| Measure | Result |
+|---|---|
+| Cold start (`am start -W`, 3 runs, first includes migration) | 3.8–5.6 s (swiftshader GPU; measure on a phone) |
+| Migration on the device (6 originals) | part of the first start; a second run plus reopening every project: 0.16–0.34 s, nothing written |
+| Migration, JVM, 500 editor projects | first run 2.8 s, idempotent re-run 0.45 s, list all 35 ms, one document read 0.2–0.6 ms |
+| Queue overhead | 0.3–0.4 ms per job (500 jobs) |
+| Editor export, 60 s 1080p → MP4 (x264 "fast" setting, CRF 18) | 15.6–24.4 s, 54 MB |
+| Production render, 10 s 1080×1920 with caption | 5–8 s each, 4.9 MB |
+| Production render, 60 s 1080×1920 | 23–37 s, 30 MB |
+| CPU during exports | up to ~3.2 of 4 cores (x264 threads) |
+| Memory after exports | PSS ~200 MB, RSS ~327 MB |
+| Native heap after GC, per export step (7 exports) | flat at 25–28 MB: no per-export leak (a reading of ~540 MB without a GC was memory awaiting finalisation, not in use) |
+
+Export quality was not changed. Thermal behaviour cannot be measured on an emulator.
+
+### Defects found and fixed in Phase E
+
+1. **Re-queued production renders could not write their file after a restart.** The destination chosen with the
+   system file picker was only granted for the process that chose it. Fixed in `ProductionStudioRoute`: write
+   access is persisted when the render is queued, and given back (write only) when its job has ended. The device
+   test writes to MediaStore entries the app owns, so this picker path is covered by the manual checklist (#11, #16),
+   not by the automated run.
+2. **Test fixture fidelity.** The full editor fixture's sound used a span the editor's reader rejects; the on-device
+   check (editor reads 0 sounds) caught it. Fixed the fixture to the real format; the device check now proves the
+   sound is read.
+
+### Known limitations (not fixed in Phase E)
+
+- Not tested on a physical phone: no device was available. The emulator does not cover real hardware encoders,
+  thermals, OEM background limits or real storage. See `docs/ANDROID_TEST_CHECKLIST.md`.
+- Production renders have no foreground service (above). A long render left in the background can be stopped by
+  Android; it restarts from the beginning at the next app start.
+- A re-queued render starts as soon as the app starts, before the user opens the Studio.
+- The editor timeline is not converted into scenes (that would lose data); editor projects open in their editor.
+- With very many projects, the project list waits for the start-up migration check (0.45 s per 500 projects on a
+  desktop JVM; slower on a phone).
+- Nested-edit renders into the cache and analysis passes do not use the export queue (they are not exports).
+- The debug APK is 256 MB (two ABIs, FFmpeg, on-device models). Not a release build.
+- The emulator's own launcher sometimes stops responding on the CI host; the smoke script closes that system
+  dialog and notes it in its report.
+- Pre-existing compiler deprecation warnings in inherited code are unchanged; none comes from Phase D/E code.

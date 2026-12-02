@@ -96,6 +96,16 @@ No feature is removed. "Tests" lists what must stay green or be added.
 | Shared open project, autosave, safe switching | `core.fikrado.workspace.*`, `StudioWorkspaceHost` | Studio (all workspaces) | **new (C)** | `WorkspaceSessionTest`, `WorkspaceAutosaveTest` |
 | Production Video/Effects/Motion/Audio/Typography/Render workspaces | `fikrado/StudioWorkspaces.kt` | Studio | **new (C)** | `WorkspaceSessionTest` (shared state) |
 
+## Verification (Phase E)
+
+| What | How | Evidence |
+|---|---|---|
+| Seven workspaces over one project | `StudioWorkspacesVerificationTest` | CI core tests |
+| Migration on a device, originals unchanged, projects open | `scripts/device-smoke.sh` | CI "Android emulator smoke test", artifact `fikrado-device-smoke` |
+| Navigation, rotation, background | same | same |
+| One export queue with real FFmpeg, process death | same + debug-only `DeviceSmokeReceiver` | same |
+| Real phone | `docs/ANDROID_TEST_CHECKLIST.md` | **open**: not yet run on a physical device |
+
 ## Not migrated
 
 Nothing is dropped. Two upstream-only items change meaning, not function: the "no internet permission" promise
