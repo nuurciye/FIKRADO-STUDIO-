@@ -71,10 +71,13 @@ No feature is removed. "Tests" lists what must stay green or be added.
 | Compressor | `CompressScreen.kt`, `core.model.Compression` | Render Studio › Compress | kept → planned B | — | compression tests |
 | AI check (provenance marks) | `AiCheckScreen.kt`, `provenance/`, `marking/` | Library › AI check | kept | models | marking tests |
 | Rendering, encoding, HW encoder calibration | `ConversionEngine` (private backend of `DefaultFikradoEngine`), `EncoderArguments`, `HardwareCalibration` | Render Engine · Encoding Engine | **migrated (B)**: every export goes through `FikradoEngine` | FFmpegKitNext | `CommandBuilderTest`, `HardwareEncoderTest` |
-| Progress, notification, Live Update, cancel | `ExportService`, `AndroidExportNotifier`, `ProcessingScreen.kt` | Render Studio | kept → planned D (one queue) | — | service tests (manual) |
-| Production render queue (plan, durable jobs, cancel) | `production.render.*`, `ProductionExportController` | Render Engine | in place | — | `RenderQueueTest`, `RenderPlannerTest` |
-| Project saving/loading (legacy) | `projects/ProjectStore.kt`, `ProjectJson.kt`, `RecentProjects.kt` | Projects (`ProjectCatalog`) | **listed in the one Projects list (B)**; file-format merge planned D | — | legacy fixture tests (new) |
-| Project saving/loading (productions) | `JsonFileProductionProjectRepository` | Projects | in place | — | repository tests |
+| Progress, notification, Live Update, cancel | `ExportService`, `AndroidExportNotifier`, `ProcessingScreen.kt` | Render Studio | **migrated (D)**: editor exports run in the one export queue; the service still keeps them in the foreground | — | `UnifiedRenderQueueTest`; service (manual) |
+| Export queue: status, progress, errors, cancel, retry, duplicate refusal | `RenderQueue` (`RenderPlan` + `QueueTask`), `FikradoEngine.convert/render/cancel/retry`, `ExportQueueList` | Render workspace · Studio | **new (D)** | — | `UnifiedRenderQueueTest`, `RenderQueueTest` |
+| Production render queue (plan, durable jobs, cancel) | `production.render.*` | Render Engine | in place; same queue as editor exports (D) | — | `RenderQueueTest`, `RenderPlannerTest` |
+| Project saving/loading (legacy editor) | `projects/ProjectStore.kt`, `ProjectJson.kt`, `RecentProjects.kt` | Projects | **migrated (D)**: document owned by its canonical `ProductionProject` (`legacySource`, verbatim) via `ProjectDocuments`; `project.json` kept untouched as the original; older reader kept for projects not migrated | — | `LegacyProjectMigrationTest` (real-format fixtures) |
+| SVG drawings | `svgedit/SvgDrawingStore.kt` | Projects · Motion Graphics | **migrated (D)**: same as editor projects (`drawing.svg` + name kept as the original) | — | `LegacyProjectMigrationTest` |
+| Migration of older projects (journal, verify, retry, rollback, conflicts) | `core.production.migration.*` | Projects (problems + Isku day, Asal) | **new (D)** | — | `LegacyProjectMigrationTest` |
+| Project saving/loading (productions) | `JsonFileProductionProjectRepository` behind `ProjectDocuments` | Projects | in place (one owner, D) | — | repository tests |
 | Shared file into a recent project | `IntakeProjects.kt` | Projects | kept | — | intake tests |
 | Background preview playback | `playback/` | Studio | kept | — | manual |
 | Welcome tour | `onboarding/` | Home (first run) | kept; ends on the FIKRADO shell (B) | — | manual |

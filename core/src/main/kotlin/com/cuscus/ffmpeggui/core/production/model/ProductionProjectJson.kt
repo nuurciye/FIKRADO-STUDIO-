@@ -59,7 +59,30 @@ object ProductionProjectJson {
                 put("engineExtensions", Json.Obj(l.engineExtensions.mapValues { (_, v) -> stringMap(v) }))
             } }
         } }
+        if (p.legacySource != null) put("legacySource", writeLegacy(p.legacySource))
     }
+
+    private fun writeLegacy(l: LegacyProjectSource): Json.Obj = jsonObject {
+        put("kind", l.kind.name)
+        put("format", l.format)
+        put("formatVersion", l.formatVersion)
+        put("originalLocation", l.originalLocation)
+        put("originalChecksumSha256", l.originalChecksumSha256)
+        put("migratorVersion", l.migratorVersion)
+        put("attributes", stringMap(l.attributes))
+        put("document", l.document)
+    }
+
+    private fun readLegacy(o: Json.Obj): LegacyProjectSource = LegacyProjectSource(
+        kind = o.requiredEnum("kind"),
+        format = o.requiredString("format"),
+        formatVersion = o.optionalLong("formatVersion")?.toInt(),
+        originalLocation = o.requiredString("originalLocation"),
+        originalChecksumSha256 = o.requiredString("originalChecksumSha256"),
+        migratorVersion = o.requiredInt("migratorVersion"),
+        document = o.requiredString("document"),
+        attributes = o.optionalObject("attributes")?.requiredStringMapContents("legacySource.attributes").orEmpty(),
+    )
 
     fun read(o: Json.Obj): ProductionProject {
         val version = o.requiredInt("schemaVersion")
@@ -141,6 +164,7 @@ object ProductionProjectJson {
                 description = metadata?.optionalString("description"),
                 properties = metadata?.optionalObject("properties")?.requiredStringMapContents("metadata.properties").orEmpty(),
             ),
+            legacySource = o.optionalObject("legacySource")?.let(::readLegacy),
         )
     }
 

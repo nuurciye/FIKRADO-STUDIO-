@@ -277,12 +277,17 @@ class MainActivity : ComponentActivity() {
                     fun openEditorProject(project: com.cuscus.ffmpeggui.projects.ProjectCard) {
                         // The one open project of the Studio (see WorkspaceSession): an editor project's document
                         // stays with its editor, the session records which project is open.
-                        container.workspaceSession.openEditorProject(
-                            if (project.drawing) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING
-                            else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR,
-                            project.id,
-                            project.name,
-                        )
+                        val openKind = if (project.drawing) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING
+                        else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR
+                        container.workspaceSession.openEditorProject(openKind, project.id, project.name)
+                        // Its canonical project (Phase D) is attached as soon as it is read, so every
+                        // workspace sees the same data; a project not migrated opens from its original.
+                        blankScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val canonical = runCatching { container.projectDocuments.project(project.id) }.getOrNull()
+                                ?.takeIf { com.cuscus.ffmpeggui.core.fikrado.projects.ProjectCatalog.kindOf(it) == openKind }
+                                ?: return@launch
+                            container.workspaceSession.openEditorProject(openKind, project.id, project.name, canonical = canonical)
+                        }
                         if (project.drawing) {
                             svgEditor.openDrawing(project.id)
                             navController.navigate(Screen.SvgEditor.route)

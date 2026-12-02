@@ -1,0 +1,7 @@
+{
+  "kind": "FFmpeg GUI project",
+  "version": 1,
+  "id": "c0ffee00-0000-4000-8000-000000000bad",
+  "name": "half-written.mp4",
+  "format": "MP4",
+  "settings": { "sources": [ { "id": "x", "uri": "content://x

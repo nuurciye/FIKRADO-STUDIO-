@@ -129,7 +129,7 @@ class AppContainer(
     val hardwareCalibration: HardwareCalibration by lazy { HardwareCalibration(appContext, ffmpegExecutor) }
 
     /** The recent projects, kept only in the app's private storage (when the settings allow). */
-    val projectStore: ProjectStore by lazy { ProjectStore(appContext) { settingsRepository.current } }
+    val projectStore: ProjectStore by lazy { ProjectStore(appContext, { settingsRepository.current }, projectDocuments) }
 
     /** The exports kept in the app's storage: their size, and removing them. */
     val exportedFiles: ExportedFiles by lazy { ExportedFiles { AppOutputDirectory(appContext).outputDirectory() } }
@@ -196,7 +196,26 @@ class AppContainer(
     }
 
     /**
-     * Durable production projects, separate from the legacy editor's SavedProject store.
+     * The one owner of every project document (Phase D): productions, editor projects
+     * and drawings are all canonical ProductionProjects in [productionProjectRepository].
+     * The editor (ProjectStore) and the drawing editor (SvgDrawingStore) read and save
+     * their documents through it; the Studio workspaces save through it too. Older
+     * documents are migrated by it at start (see LegacyProjectMigrator): originals are
+     * only read, every step is journalled and verified, failures stay readable and
+     * can be retried, a migration can be rolled back.
+     */
+    val projectDocuments: com.cuscus.ffmpeggui.core.production.migration.ProjectDocuments by lazy {
+        val migrationDir = java.io.File(appContext.filesDir, "fikrado-migration")
+        com.cuscus.ffmpeggui.core.production.migration.ProjectDocuments(
+            repository = productionProjectRepository,
+            originals = com.cuscus.ffmpeggui.core.production.migration.FileLegacyOriginals(appContext.filesDir),
+            journal = com.cuscus.ffmpeggui.core.production.migration.JsonFileMigrationJournal(java.io.File(migrationDir, "journal.json")),
+            recovery = com.cuscus.ffmpeggui.core.production.migration.DirectoryRecoveryArea(java.io.File(migrationDir, "recovery")),
+        )
+    }
+
+    /**
+     * The canonical project store's files. Written only through [projectDocuments].
      * The core repository owns JSON validation and atomic persistence; Android supplies
      * only the app-private storage location.
      */
@@ -255,7 +274,7 @@ class AppContainer(
         com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession().also { session ->
             com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceAutosave(
                 session = session,
-                save = { project -> productionProjectRepository.save(project) },
+                save = { project -> projectDocuments.saveProduction(project) },
                 onError = { failure -> android.util.Log.w("FikradoWorkspace", "Autosave failed: ${failure.message}") },
             ).start(workspaceScope)
             workspaceScope.launch {
@@ -273,9 +292,7 @@ class AppContainer(
         val session = workspaceSession
         if (session.active != null) return
         val id = workspacePrefs.getString(OPEN_PRODUCTION, null) ?: return
-        val project = runCatching {
-            productionProjectRepository.load(com.cuscus.ffmpeggui.core.production.model.ProjectId(id))
-        }.getOrNull() ?: return
+        val project = runCatching { projectDocuments.project(id) }.getOrNull() ?: return
         if (session.active == null) session.openProduction(project)
     }
 
@@ -340,5 +357,17 @@ class AppContainer(
 
     private companion object {
         const val OPEN_PRODUCTION = "openProduction"
+    }
+    // Last in the class: every property above is initialised before the migration starts.
+    init {
+        com.cuscus.ffmpeggui.svgedit.SvgDrawingStore.documents = projectDocuments
+        // Older project documents become canonical at every start (only what is not migrated yet:
+        // the migration is idempotent). Until it is done they open from their originals.
+        workspaceScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { projectDocuments.migrate() }
+                .onFailure { android.util.Log.w("FikradoMigration", "Migration stopped: ${it.message}", it) }
+            projectStore.refresh()
+            com.cuscus.ffmpeggui.svgedit.SvgDrawingStore.get(appContext).refresh()
+        }
     }
 }

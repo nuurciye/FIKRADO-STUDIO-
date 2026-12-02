@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.fikrado.projects
 
+import com.cuscus.ffmpeggui.core.production.model.LegacyProjectKind
 import com.cuscus.ffmpeggui.core.production.model.ProductionProject
 
 /** Where a project lives: each kind keeps its own file format and store. */
@@ -22,25 +23,49 @@ data class CatalogEntry(
 }
 
 /**
- * The one project list of FIKRADO Studio. It reads the stores as they are and
- * writes nothing: productions (ProductionProjectRepository), editor projects and
- * SVG drawings (the inherited stores) all appear, newest first. No entry is ever
+ * The one project list of FIKRADO Studio. It writes nothing. Since Phase D every
+ * project is a canonical ProductionProject (ProjectDocuments); entries the older
+ * readers still list (projects whose migration failed or was rolled back) appear too. No entry is ever
  * dropped: an entry is only merged with another of the very same key.
  */
 object ProjectCatalog {
     fun key(kind: ProjectKind, id: String): String = kind.name.lowercase() + ":" + id
 
-    fun production(project: ProductionProject): CatalogEntry = CatalogEntry(
-        kind = ProjectKind.PRODUCTION,
-        id = project.id.value,
-        name = project.name.ifBlank { "Production" },
-        editedAtMs = project.metadata.modifiedAtEpochMs ?: project.metadata.createdAtEpochMs ?: 0L,
-        detail = "Production · ${project.settings.width}×${project.settings.height}",
-    )
+    /** The kind of a canonical project: what its content is (a production, or an editor or drawing document it holds). */
+    fun kindOf(project: ProductionProject): ProjectKind = when (project.legacySource?.kind) {
+        null -> ProjectKind.PRODUCTION
+        LegacyProjectKind.EDITOR -> ProjectKind.EDITOR
+        LegacyProjectKind.DRAWING -> ProjectKind.DRAWING
+    }
 
-    fun entries(productions: List<ProductionProject>, others: List<CatalogEntry>): List<CatalogEntry> =
-        (productions.map(::production) + others)
+    fun production(project: ProductionProject): CatalogEntry {
+        val kind = kindOf(project)
+        return CatalogEntry(
+            kind = kind,
+            id = project.id.value,
+            name = project.name.ifBlank { if (kind == ProjectKind.PRODUCTION) "Production" else "Project" },
+            editedAtMs = project.metadata.modifiedAtEpochMs ?: project.metadata.createdAtEpochMs ?: 0L,
+            detail = when (kind) {
+                ProjectKind.PRODUCTION -> "Production · ${project.settings.width}×${project.settings.height}"
+                ProjectKind.EDITOR -> "Editor project · ${project.assets.size} media"
+                ProjectKind.DRAWING -> "Drawing"
+            },
+        )
+    }
+
+    /**
+     * [canonical] are the canonical projects (every kind); [others] what the older
+     * readers list (editor projects and drawings not migrated yet, cards with their
+     * thumbnails). An older entry with the same key as a canonical one is the same
+     * project and is shown once, with the canonical data — keys did not change when
+     * projects were migrated, so nothing is listed twice and nothing disappears.
+     */
+    fun entries(canonical: List<ProductionProject>, others: List<CatalogEntry>): List<CatalogEntry> {
+        val owned = canonical.map(::production).associateBy { it.key }
+        val older = others.filter { it.key !in owned }
             .groupBy { it.key }
             .map { (_, same) -> same.maxBy { it.editedAtMs } }
+        return (owned.values + older)
             .sortedWith(compareByDescending<CatalogEntry> { it.editedAtMs }.thenBy { it.name.lowercase() }.thenBy { it.key })
+    }
 }

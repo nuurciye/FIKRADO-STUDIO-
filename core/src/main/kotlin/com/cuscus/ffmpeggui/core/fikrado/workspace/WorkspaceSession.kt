@@ -71,19 +71,41 @@ class WorkspaceSession {
     val active: ActiveProject? get() = mutableState.value
 
     /** Opens a production (from the Project Catalog or just created). */
+    /**
+     * Opens canonical [project]. Its kind comes from its content: a production, or
+     * an editor project or drawing whose document it holds (see ProjectDocuments).
+     */
     fun openProduction(project: ProductionProject, discardUnsaved: Boolean = false): SessionResult =
-        open(ActiveProject(ProjectKind.PRODUCTION, project.id.value, project.name, production = project), discardUnsaved)
+        open(ActiveProject(ProjectCatalog.kindOf(project), project.id.value, project.name, production = project), discardUnsaved)
 
-    /** Records that an inherited editor project or drawing is the open project (its editor holds the document). */
-    fun openEditorProject(kind: ProjectKind, id: String, name: String, discardUnsaved: Boolean = false): SessionResult {
+    /**
+     * Records that an editor project or drawing is the open project. With its
+     * [canonical] project (the normal case since Phase D) every workspace sees the
+     * same canonical data; without it (a project whose migration failed and that
+     * opens from its original) only its editor holds the document.
+     */
+    fun openEditorProject(
+        kind: ProjectKind,
+        id: String,
+        name: String,
+        discardUnsaved: Boolean = false,
+        canonical: ProductionProject? = null,
+    ): SessionResult {
         require(kind != ProjectKind.PRODUCTION) { "Productions open with openProduction." }
-        return open(ActiveProject(kind, id, name), discardUnsaved)
+        require(canonical == null || (canonical.id.value == id && ProjectCatalog.kindOf(canonical) == kind)) {
+            "The canonical project must be the same project."
+        }
+        return open(ActiveProject(kind, id, canonical?.name ?: name, production = canonical), discardUnsaved)
     }
 
     private fun open(next: ActiveProject, discardUnsaved: Boolean): SessionResult = synchronized(lock) {
         val current = mutableState.value
         if (current != null && current.key == next.key) {
             // The same project again: keep the session (and its unsaved edits and workspace).
+            // Only its canonical data is attached when it was opened without it.
+            if (current.production == null && next.production != null) {
+                mutableState.value = current.copy(production = next.production, name = next.name)
+            }
             return SessionResult.Done
         }
         if (current != null && current.dirty && !discardUnsaved) return SessionResult.UnsavedChanges(current)

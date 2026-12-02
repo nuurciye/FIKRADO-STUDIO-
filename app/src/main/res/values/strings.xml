@@ -138,6 +138,8 @@
     <string name="error_storage_full">The phone\'s storage is full: the export stopped and its unfinished file was deleted. Free some space, or export smaller or at a lower quality.</string>
     <string name="error_ai_marks_no_place">This project has a voice or pictures made by an AI model, and the EU AI Act (Regulation (EU) 2024/1689, Article 50(2)) asks that such a file says so in a way programs can read. A .%1$s file has no place for that, so it was not saved: choose another format (MP4, MKV, MP3, PNG or JPG, for example).</string>
     <string name="error_ai_marks_failed">The file was made, but the marks saying it holds what an AI model made (EU AI Act, Article 50(2)) could not be written into it, so it was not saved. Try again, or choose another format.</string>
+    <string name="error_already_exporting">This export is already in the export queue.</string>
+    <string name="error_queue_failed">The export queue stopped this export: %1$s</string>
     <string name="error_manual_empty">The command is empty</string>
     <string name="error_manual_without_output">The command has no output file (e.g. output.mp4)</string>
 

@@ -47,6 +47,12 @@ import androidx.compose.ui.unit.sp
 import com.cuscus.ffmpeggui.core.fikrado.projects.CatalogEntry
 import com.cuscus.ffmpeggui.core.fikrado.projects.ProjectCatalog
 import com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind
+import com.cuscus.ffmpeggui.core.production.migration.MigrationRecord
+import com.cuscus.ffmpeggui.core.production.migration.MigrationState
+import com.cuscus.ffmpeggui.core.production.model.LegacyProjectKind
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import com.cuscus.ffmpeggui.core.production.fikrado.FikradoBrand
 import com.cuscus.ffmpeggui.core.production.fikrado.FikradoTemplate
 import com.cuscus.ffmpeggui.core.production.model.ProductionProject
@@ -108,6 +114,14 @@ fun FikradoShell(
     onPickTemplate: (FikradoTemplate) -> Unit,
     /** The Studio's "Files & tools" workspace (open a file, record, blank canvas, command studio, recent files). */
     toolsPage: @Composable (goHome: () -> Unit) -> Unit,
+    /** The migration journal (ProjectDocuments.migration): failures and conflicts are shown on the Projects page. */
+    migration: Map<String, MigrationRecord> = emptyMap(),
+    onRetryMigration: (LegacyProjectKind, String) -> Unit = { _, _ -> },
+    onRollbackMigration: (LegacyProjectKind, String) -> Unit = { _, _ -> },
+    /** The one export queue (FikradoEngine.jobs): production renders and editor exports. */
+    exportQueue: List<com.cuscus.ffmpeggui.core.production.render.RenderJobSnapshot> = emptyList(),
+    onCancelJob: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit = {},
+    onRetryJob: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit = {},
     home: @Composable () -> Unit,
 ) {
     var studioTools by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -133,7 +147,10 @@ fun FikradoShell(
         Box(Modifier.fillMaxSize().padding(padding).background(Ink)) {
             when (tab) {
                 ShellTab.HOME, ShellTab.SETTINGS -> home()
-                ShellTab.PROJECTS -> ProjectsPage(links, productions, onOpenProduction, onDeleteProduction, onCreateBlankProduction)
+                ShellTab.PROJECTS -> ProjectsPage(
+                    links, productions, onOpenProduction, onDeleteProduction, onCreateBlankProduction,
+                    migration, onRetryMigration, onRollbackMigration,
+                )
                 ShellTab.STUDIO -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SubTab("Workspaces", selected = !studioTools) { studioTools = false }
@@ -141,7 +158,10 @@ fun FikradoShell(
                     }
                     Box(Modifier.weight(1f)) {
                         if (studioTools) toolsPage { onTab(ShellTab.HOME) }
-                        else StudioPage(links, productions, activeProject, onOpenProduction, onCreateBlankProduction) { studioTools = true }
+                        else StudioPage(
+                            links, productions, activeProject, onOpenProduction, onCreateBlankProduction,
+                            exportQueue, onCancelJob, onRetryJob,
+                        ) { studioTools = true }
                     }
                 }
                 ShellTab.LIBRARY -> LibraryPage(links, onBrandKit)
@@ -166,13 +186,45 @@ private fun ProjectsPage(
     onOpenProduction: (ProductionProject) -> Unit,
     onDeleteProduction: (ProductionProject) -> Unit,
     onCreateBlank: () -> Unit,
+    migration: Map<String, MigrationRecord>,
+    onRetryMigration: (LegacyProjectKind, String) -> Unit,
+    onRollbackMigration: (LegacyProjectKind, String) -> Unit,
 ) {
-    // The one project list (ProjectCatalog): productions, editor projects and SVG drawings,
-    // each still kept by its own store, nothing copied, moved or rewritten.
+    // Older projects that are not canonical: shown with why, never hidden, and can be tried again.
+    val problems = migration.values.filter {
+        it.state == MigrationState.FAILED || it.state == MigrationState.CONFLICT || it.state == MigrationState.ROLLED_BACK
+    }.sortedBy { it.key }
+    val canonicalWithOriginal = productions.filter { !it.legacySource?.originalLocation.isNullOrBlank() }
+        .associateBy { ProjectCatalog.key(ProjectCatalog.kindOf(it), it.id.value) }
+    var confirmRollback by remember { mutableStateOf<CatalogEntry?>(null) }
+    confirmRollback?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { confirmRollback = null },
+            title = { Text("Ku noqo faylka asalka ah?") },
+            text = {
+                Text(
+                    "\"${entry.name}\" waxa uu mar kale ka furmi doonaa faylkiisii asalka ahaa. " +
+                        "Nuqulka hadda (iyo wixii la beddelay tan iyo markii la guuray) lama tirtirayo: " +
+                        "waxa lagu kaydinayaa galka soo-celinta, mashruucana mar kale ayaa la guurin karaa.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRollbackMigration(if (entry.kind == ProjectKind.DRAWING) LegacyProjectKind.DRAWING else LegacyProjectKind.EDITOR, entry.id)
+                    confirmRollback = null
+                }) { Text("Ku noqo asalka", color = Ember) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRollback = null }) { Text("Jooji", color = Sand) } },
+        )
+    }
+    // The one project list (ProjectCatalog): every canonical project (productions, editor
+    // projects and drawings, see ProjectDocuments), and what the older readers still list
+    // (projects whose migration failed or was rolled back), each once.
     val cardsByKey = links.editorProjects.associateBy { card ->
         ProjectCatalog.key(if (card.drawing) ProjectKind.DRAWING else ProjectKind.EDITOR, card.id)
     }
-    val productionsByKey = productions.associateBy { ProjectCatalog.key(ProjectKind.PRODUCTION, it.id.value) }
+    val productionsByKey = productions.filter { it.legacySource == null }
+        .associateBy { ProjectCatalog.key(ProjectKind.PRODUCTION, it.id.value) }
     val entries = ProjectCatalog.entries(
         productions,
         links.editorProjects.map { card ->
@@ -199,6 +251,35 @@ private fun ProjectsPage(
         if (entries.isEmpty()) {
             item { Text("Weli mashruuc ma jiro. Ka bilow Home.", color = Sand) }
         }
+        if (problems.isNotEmpty()) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel)
+                        .border(1.dp, Color(0xFFE58C8C), RoundedCornerShape(14.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("${problems.size} mashruuc weli kama furmaan qaabka cusub", color = Cream, style = TextStyle(fontSize = 15.sp))
+                    Text("Way furmayaan sidii hore (faylkooda asalka ah), waxna lagama tirtirin.", color = Sand, style = TextStyle(fontSize = 12.sp))
+                    problems.forEach { record ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    (if (record.kind == LegacyProjectKind.DRAWING) "Sawir · " else "Editor · ") + record.id.take(8) + " · " +
+                                        when (record.state) {
+                                            MigrationState.FAILED -> "guuritaan fashilmay"
+                                            MigrationState.CONFLICT -> "isku dhac"
+                                            else -> "asalka ayuu ku jiraa"
+                                        },
+                                    color = Cream, style = TextStyle(fontSize = 13.sp),
+                                )
+                                record.message?.let { Text(it, color = Sand, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 11.sp)) }
+                            }
+                            TextButton(onClick = { onRetryMigration(record.kind, record.id) }) { Text("Isku day", color = Ember) }
+                        }
+                    }
+                }
+            }
+        }
         items(entries, key = { it.key }) { entry ->
             val production = productionsByKey[entry.key]
             val card = cardsByKey[entry.key]
@@ -219,6 +300,9 @@ private fun ProjectsPage(
                 }
                 if (card != null) {
                     TextButton(onClick = { links.duplicateEditorProject(card) }) { Text("Nuqul", color = Sand) }
+                }
+                if (entry.key in canonicalWithOriginal) {
+                    TextButton(onClick = { confirmRollback = entry }) { Text("Asal", color = Sand) }
                 }
                 TextButton(onClick = {
                     if (production != null) onDeleteProduction(production) else if (card != null) links.deleteEditorProject(card)
@@ -259,17 +343,21 @@ private fun StudioPage(
     activeProject: com.cuscus.ffmpeggui.core.fikrado.workspace.ActiveProject?,
     onOpenProduction: (ProductionProject) -> Unit,
     onCreateBlank: () -> Unit,
+    exportQueue: List<com.cuscus.ffmpeggui.core.production.render.RenderJobSnapshot>,
+    onCancelJob: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit,
+    onRetryJob: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit,
     onFilesAndTools: () -> Unit,
 ) {
-    val latest = productions.maxByOrNull { it.metadata.modifiedAtEpochMs ?: 0L }
+    val latest = productions.filter { it.legacySource == null }.maxByOrNull { it.metadata.modifiedAtEpochMs ?: 0L }
     // The open editor project (the session's), continued in its editor.
-    val openCard = activeProject?.takeIf { it.production == null }?.let { open -> links.editorProjects.firstOrNull { it.id == open.id } }
+    val openCard = activeProject?.takeIf { it.kind != ProjectKind.PRODUCTION }?.let { open -> links.editorProjects.firstOrNull { it.id == open.id } }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { PageTitle("Studio", "Hal studio, meelo shaqo oo kala duwan") }
+        if (exportQueue.isNotEmpty()) item { ExportQueueList(exportQueue, onCancelJob, onRetryJob, limit = 4) }
         if (openCard != null) {
             item { Tile("Mashruuca furan: ${openCard.name}", "Sii wad tafatirka (Video · Effects · Audio · Typography · Render)") { links.openEditorProject(openCard) } }
         }

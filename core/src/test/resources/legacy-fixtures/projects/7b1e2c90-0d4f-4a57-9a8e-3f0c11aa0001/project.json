@@ -1,0 +1,79 @@
+{
+  "kind": "FFmpeg GUI project",
+  "version": 1,
+  "about": "Kept only on this phone, in FFmpeg GUI's private storage, so that editing can go on later. It never leaves the device. Settings > Recent projects shows it and deletes it.",
+  "id": "7b1e2c90-0d4f-4a57-9a8e-3f0c11aa0001",
+  "name": "beach-day.mp4",
+  "format": "MP4",
+  "createdAtMs": 1761984000000,
+  "editedAtMs": 1762070400000,
+  "lastExport": "/storage/emulated/0/Movies/FFmpeg GUI/beach-day_edit.mp4",
+  "settings": {
+    "sources": [
+      {
+        "id": "src-1",
+        "uri": "content://com.android.providers.media.documents/document/video%3A1042",
+        "fileName": "beach-day.mp4",
+        "info": { "durationMs": 18400, "isVideo": true, "width": 1080, "height": 1920, "fileSizeBytes": 40211203, "hasAudio": true, "isStill": false, "hdr": false },
+        "originalUri": null,
+        "nested": null
+      },
+      {
+        "id": "src-2",
+        "uri": "content://com.cuscus.ffmpeggui.provider/projects/7b1e2c90-0d4f-4a57-9a8e-3f0c11aa0001/media/still-0001.jpg",
+        "fileName": "still-0001.jpg",
+        "info": { "durationMs": 0, "isVideo": false, "width": 3024, "height": 4032, "fileSizeBytes": 2210554, "hasAudio": false, "isStill": true, "hdr": false },
+        "originalUri": "content://media/external/images/media/88",
+        "nested": null
+      }
+    ],
+    "timeline": { "clips": [
+      { "id": "c1", "sourceId": "src-1", "startMs": 1200, "endMs": 9800, "effects": { "speed": 1.0, "volume": 1.0, "rotation": 0 } },
+      { "id": "c2", "sourceId": "src-2", "startMs": 0, "endMs": 3000, "effects": { "speed": 1.0, "volume": 1.0, "rotation": 0, "kenBurns": "IN" } }
+    ] },
+    "trimStartMs": 0,
+    "trimEndMs": 0,
+    "resolution": "P1080",
+    "framerate": "ORIGINAL",
+    "qualityLevel": 2,
+    "keepHdr": false,
+    "wholeEffects": { "brightness": 0.05, "contrast": 1.1, "saturation": 1.2, "lut": "warm" },
+    "projectRatio": "R9_16",
+    "projectFit": "FILL",
+    "normalizeAudio": true,
+    "audioEffects": { "denoise": true, "voiceBoost": 0.4 },
+    "audioEncoding": { "codec": "AAC", "bitrateKbps": 192 },
+    "gif": { "fps": 12, "width": 480 },
+    "imageEdit": { "strokes": [] },
+    "audioClips": [
+      { "id": "a1", "uri": "content://com.android.providers.media.documents/document/audio%3A311", "name": "waves.m4a", "span": { "startMs": 0, "endMs": 11400 }, "volume": 0.35, "muted": false, "fadeInSeconds": 1.0, "fadeOutSeconds": 2.0 }
+    ],
+    "textOverlays": [
+      { "id": "t1", "text": "Maalin xeeb ah", "startMs": 500, "endMs": 4000, "x": 0.5, "y": 0.8, "look": { "font": "Inter", "sizeSp": 42, "color": "#FFF5EBDD" } }
+    ],
+    "customCommand": "",
+    "isManualMode": false,
+    "manualCommandOverride": null,
+    "commandFiles": [],
+    "imageOverlays": [
+      { "id": "o1", "uri": "content://com.cuscus.ffmpeggui.provider/projects/7b1e2c90-0d4f-4a57-9a8e-3f0c11aa0001/media/logo.png", "fileName": "logo.png", "x": 0.9, "y": 0.1, "scaleW": 0.15 }
+    ],
+    "subtitleUri": null,
+    "subtitleName": null,
+    "subtitleStyle": { "font": "Inter", "highlight": "#FFFF7A18" },
+    "spokenWords": [ { "source": "src-1", "times": "0 400 900", "text": "waa maalin wanaagsan" } ],
+    "useStreamCopy": false,
+    "frameExtractionMode": "NONE",
+    "frameExtractionRate": 1.0,
+    "frameExtractionTimecode": "",
+    "stabilize": true,
+    "stabilizeShakiness": 5,
+    "stabilizeSmoothing": 10,
+    "splitMode": "NONE",
+    "splitValue": 0,
+    "tags": { "title": "Beach day", "artist": "" },
+    "coverUri": null,
+    "openAbove": null,
+    "futureField": { "addedBy": "a newer build", "keep": [1, 2, 3] }
+  }
+}

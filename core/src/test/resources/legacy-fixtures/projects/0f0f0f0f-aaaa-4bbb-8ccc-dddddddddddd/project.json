@@ -1,0 +1,21 @@
+{
+  "kind": "FFmpeg GUI project",
+  "version": 1,
+  "id": "0f0f0f0f-aaaa-4bbb-8ccc-dddddddddddd",
+  "name": "interview-raw.mov",
+  "format": "MP4",
+  "createdAtMs": 1750000000000,
+  "editedAtMs": 1750000900000,
+  "lastExport": null,
+  "settings": {
+    "sources": [
+      { "id": "outer", "uri": "content://com.cuscus.ffmpeggui.provider/projects/0f0f0f0f-aaaa-4bbb-8ccc-dddddddddddd/media/nested-1.mp4", "fileName": "nested-1.mp4",
+        "info": { "durationMs": 4000, "isVideo": true, "width": 1920, "height": 1080, "hasAudio": true, "isStill": false },
+        "originalUri": null,
+        "nested": { "kind": "TIMELINE", "fromUri": "content://media/external/video/media/12", "fromName": "interview-raw.mov",
+          "settings": { "sources": [ { "id": "inner", "uri": "content://media/external/video/media/12", "fileName": "interview-raw.mov" } ], "timeline": { "clips": [] } } } }
+    ],
+    "timeline": { "clips": [ { "id": "c", "sourceId": "outer", "startMs": 0, "endMs": 4000 } ] },
+    "openAbove": { "partId": "outer", "kind": "TIMELINE", "title": "interview-raw.mov", "settings": { "sources": [], "timeline": { "clips": [] } } }
+  }
+}

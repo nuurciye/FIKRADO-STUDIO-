@@ -81,6 +81,10 @@ fun StudioWorkspaceHost(
     onOpenVideo: (String) -> Unit,
     onShareVideo: (String) -> Unit,
     onClose: () -> Unit,
+    /** The one export queue (renders and editor exports), shown in the Render workspace. */
+    queue: List<com.cuscus.ffmpeggui.core.production.render.RenderJobSnapshot> = emptyList(),
+    onCancelJob: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit = {},
+    onRetryJob: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit = {},
     /** The Scene workspace: the story editor, over the same project. */
     scene: @Composable () -> Unit,
 ) {
@@ -293,6 +297,7 @@ fun StudioWorkspaceHost(
                                 }
                             }
                         }
+                        item { ExportQueueList(queue, onCancelJob, onRetryJob) }
                     }
                 }
             }
@@ -381,5 +386,52 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Cream, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/**
+ * The one export queue (FikradoEngine.jobs): production renders and editor exports
+ * together, newest first, each with its status, progress and error, and Cancel or
+ * Retry where they apply.
+ */
+@Composable
+internal fun ExportQueueList(
+    jobs: List<com.cuscus.ffmpeggui.core.production.render.RenderJobSnapshot>,
+    onCancel: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit,
+    onRetry: (com.cuscus.ffmpeggui.core.production.render.RenderJobId) -> Unit,
+    limit: Int = 8,
+) {
+    if (jobs.isEmpty()) return
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Safka dhoofinta · ${jobs.count { it.isActive }} socda", color = Cream, style = TextStyle(fontSize = 15.sp))
+        jobs.asReversed().take(limit).forEach { job ->
+            val status = when (job.status) {
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.QUEUED -> "safka ayuu ku jiraa"
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.RUNNING ->
+                    "waa la sameynayaa" + (job.progress?.fraction?.let { " ${Math.round(it * 100)}%" } ?: "")
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.SUCCEEDED -> "✓ diyaar"
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.FAILED ->
+                    if (job.issues.any { it.code == com.cuscus.ffmpeggui.core.production.render.RenderQueue.INTERRUPTED }) "waa la joojiyay (app-ka ayaa xirmay)"
+                    else "fashil: " + job.issues.joinToString("; ") { it.message }
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.CANCELLED -> "waa la joojiyay"
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        (if (job.kind == com.cuscus.ffmpeggui.core.production.render.RenderJobKind.EDITOR_EXPORT) "Editor · " else "Production · ") +
+                            (job.label ?: job.jobId.value.take(8)) + if (job.attempt > 1) " (isku day ${job.attempt})" else "",
+                        color = Cream, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 13.sp),
+                    )
+                    Text(status, color = Sand, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 11.sp))
+                }
+                if (job.isActive) TextButton(onClick = { onCancel(job.jobId) }) { Text("Jooji", color = Color(0xFFE58C8C)) }
+                if (job.status == com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.FAILED ||
+                    job.status == com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.CANCELLED
+                ) TextButton(onClick = { onRetry(job.jobId) }) { Text("Isku day", color = Ember) }
+            }
+        }
     }
 }

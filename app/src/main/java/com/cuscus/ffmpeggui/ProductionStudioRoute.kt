@@ -57,7 +57,8 @@ fun ProductionStudioRoute(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repository = container.productionProjectRepository
+    // Every project document is owned by one store (Phase D): productions, editor projects, drawings.
+    val documents = container.projectDocuments
     val exports = container.fikradoEngine
 
     var projects by remember { mutableStateOf(emptyList<ProductionProject>()) }
@@ -70,18 +71,25 @@ fun ProductionStudioRoute(
     var pendingExportProject by remember { mutableStateOf<ProductionProject?>(null) }
     var submitError by remember { mutableStateOf<String?>(null) }
     val jobs by exports.jobs.collectAsState()
+    val migration by documents.migration.collectAsState()
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.cuscus.ffmpeggui.fikrado.ShellTab.HOME) }
     var presetTemplate by remember { mutableStateOf<com.cuscus.ffmpeggui.core.production.fikrado.FikradoTemplate?>(null) }
     var brandKitRequest by remember { mutableStateOf(0) }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
+    /** Retries a failed or cancelled job of the one export queue, as a new attempt. */
+    suspend fun retryJob(id: RenderJobId) {
+        val retried = exports.retry(id)
+        if (retried == null) toast("Lama celin karo: dib uga dhoofi tifaftiraha (editor-ka).")
+    }
+
     suspend fun reload() {
-        projects = withContext(Dispatchers.IO) { repository.loadAll() }
+        projects = withContext(Dispatchers.IO) { documents.all() }
     }
 
     suspend fun persist(project: ProductionProject) {
-        withContext(Dispatchers.IO) { repository.save(project) }
+        withContext(Dispatchers.IO) { documents.saveProduction(project) }
     }
 
     /** Edits go to the session; the autosave writes them to the project store. */
@@ -125,7 +133,10 @@ fun ProductionStudioRoute(
             try {
                 val kind = if (card.drawing) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING
                 else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR
-                session.saveAndThen(save = ::persist) { session.openEditorProject(kind, card.id, card.name) }
+                // The workspaces get the project's canonical data; the editor gets its document from the same place.
+                val canonical = withContext(Dispatchers.IO) { runCatching { documents.project(card.id) }.getOrNull() }
+                    ?.takeIf { com.cuscus.ffmpeggui.core.fikrado.projects.ProjectCatalog.kindOf(it) == kind }
+                session.saveAndThen(save = ::persist) { session.openEditorProject(kind, card.id, card.name, canonical = canonical) }
                 links.openEditorProject(card)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -162,7 +173,7 @@ fun ProductionStudioRoute(
         scope.launch {
             try {
                 session.forgetIfOpen(com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.PRODUCTION, project.id.value)
-                withContext(Dispatchers.IO) { repository.delete(project.id) }
+                withContext(Dispatchers.IO) { documents.delete(project.id.value) }
                 reload()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -185,7 +196,7 @@ fun ProductionStudioRoute(
                 metadata = ProjectMetadata(createdAtEpochMs = now, modifiedAtEpochMs = now),
             )
             try {
-                withContext(Dispatchers.IO) { repository.save(project) }
+                withContext(Dispatchers.IO) { documents.saveProduction(project) }
                 reload()
                 openProduction(project)
             } catch (cancelled: CancellationException) {
@@ -281,7 +292,8 @@ fun ProductionStudioRoute(
 
     val open = activeProject
     val active = open?.production
-    if (open != null && active != null) com.cuscus.ffmpeggui.fikrado.StudioWorkspaceHost(
+    // Productions are edited in the Studio workspaces; an editor project or drawing in its own editor.
+    if (open != null && active != null && open.kind == com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.PRODUCTION) com.cuscus.ffmpeggui.fikrado.StudioWorkspaceHost(
         active = open,
         onSelect = session::select,
         onUpdate = { change -> session.update(change) },
@@ -297,6 +309,9 @@ fun ProductionStudioRoute(
         onOpenVideo = { uri -> openVideo(context, uri) },
         onShareVideo = { uri -> shareVideo(context, uri) },
         onClose = { closeProduction() },
+        queue = jobs,
+        onCancelJob = { id -> scope.launch { exports.cancel(id) } },
+        onRetryJob = { id -> scope.launch { retryJob(id) } },
     ) {
         ProductionSceneEditorScreen(
             project = active,
@@ -333,14 +348,45 @@ fun ProductionStudioRoute(
         onBrandKit = { tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME; brandKitRequest++ },
         onPickTemplate = { picked -> presetTemplate = picked; tab = com.cuscus.ffmpeggui.fikrado.ShellTab.HOME },
         toolsPage = toolsPage,
+        migration = migration,
+        exportQueue = jobs,
+        onCancelJob = { id -> scope.launch { exports.cancel(id) } },
+        onRetryJob = { id -> scope.launch { retryJob(id) } },
+        onRetryMigration = { kind, id ->
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) { runCatching { documents.retryMigration(kind, id) }.getOrNull() }
+                toast(
+                    when (outcome?.state) {
+                        com.cuscus.ffmpeggui.core.production.migration.MigrationState.VERIFIED -> "Mashruuca waa la guuray oo la hubiyay."
+                        null -> "Faylka asalka ah lama helin."
+                        else -> "Weli lama guurin karo: ${outcome?.message ?: outcome?.state?.name.orEmpty()}"
+                    },
+                )
+                container.projectStore.refresh(); com.cuscus.ffmpeggui.svgedit.SvgDrawingStore.get(context).refresh()
+                reload()
+            }
+        },
+        onRollbackMigration = { kind, id ->
+            scope.launch {
+                session.forgetIfOpen(
+                    if (kind == com.cuscus.ffmpeggui.core.production.model.LegacyProjectKind.DRAWING) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING
+                    else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR,
+                    id,
+                )
+                val outcome = withContext(Dispatchers.IO) { runCatching { documents.rollbackMigration(kind, id) }.getOrNull() }
+                toast(if (outcome != null) "Faylka asalka ah ayuu mar kale ka furmayaa. Nuqulkii waa la kaydiyay." else "Lagama noqon karo: faylka asalka ah ma jiro.")
+                container.projectStore.refresh(); com.cuscus.ffmpeggui.svgedit.SvgDrawingStore.get(context).refresh()
+                reload()
+            }
+        },
     ) {
         com.cuscus.ffmpeggui.fikrado.FikradoStudioScreen(
             brandKit = container.fikradoBrandKit,
             tools = container.fikradoTools,
-            projects = projects,
+            projects = projects.filter { it.legacySource == null },
             exportState = exportState,
             onSaveProject = { project ->
-                withContext(Dispatchers.IO) { repository.save(project) }
+                withContext(Dispatchers.IO) { documents.saveProduction(project) }
                 reload()
             },
             onExport = { project ->

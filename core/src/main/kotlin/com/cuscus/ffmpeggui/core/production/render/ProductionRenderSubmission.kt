@@ -32,7 +32,20 @@ class ProductionRenderSubmission(
     ): RenderSubmissionResult {
         val planning = planner.plan(jobId, project, sceneIds, output, preferredEngineId)
         val plan = planning.plan ?: return RenderSubmissionResult(planning)
-        val queued = queue.enqueue(plan)
+        val queued = try {
+            queue.enqueue(plan)
+        } catch (duplicate: DuplicateRenderJobException) {
+            // The same output is already being made: refused, never run twice.
+            return RenderSubmissionResult(
+                planning.copy(
+                    issues = planning.issues + RenderIssue(
+                        "duplicate_job",
+                        "output.outputUri",
+                        "This file is already being exported (job ${duplicate.existing.jobId.value}).",
+                    ),
+                ),
+            )
+        }
         return RenderSubmissionResult(planning, queued)
     }
 }

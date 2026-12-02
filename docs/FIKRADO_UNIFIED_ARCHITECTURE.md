@@ -145,8 +145,8 @@ but is off by default. The official logo/icon files are used as delivered, never
 | A | Identity: name, strings, theme, splash, launcher icon, logo, start screen, public folder, notices kept | **Done** |
 | B | One FIKRADO Engine API for every render (`core.fikrado.engine.FikradoEngine` + `DefaultFikradoEngine`: editor exports via `convert`, productions via `render`/queue, one backend); one project list (`core.fikrado.projects.ProjectCatalog` over the three stores, read-only); one navigation (`FikradoShell`: Home · Projects · Studio · Library · Templates · Settings); the inherited tools page folded into Studio › Files & tools and removed as a destination | **Done** — see §8 |
 | C | One open project = one shared workspace: `core.fikrado.workspace.WorkspaceSession` (source of truth) + `WorkspaceAutosave`; Studio workspaces Scene · Video · Effects · Motion · Audio · Typography · Render as views of it (`StudioWorkspaceHost`); safe switching/closing; open project restored after the system closes the app; project finishing options in `metadata.properties` (optional, backward compatible) | **Done** — see §9 |
-| D | `LegacyProjectImporter`, schema v2, export presets, all exports through `RenderQueue` + `ExportService` | Planned |
-| E | Migration tests with real legacy fixtures, render regression, "no legacy front door" check, release build | Planned |
+| D | One canonical project document for every project (`ProductionProject.legacySource`, `ProjectDocuments`), safe journalled migration of editor projects and drawings (`LegacyProjectMigrator`, real-format fixtures), one export queue for production renders and editor exports (`RenderQueue` + `QueueTask`, `FikradoEngine.convert/retry`), duplicate-job refusal, retry, interrupted-export recovery | **Done** — see §10 |
+| E | Render regression, "no legacy front door" check, release build | Planned |
 
 Each phase lands as its own reviewed change with CI green; nothing is marked done until it builds and its tests pass.
 
@@ -235,8 +235,116 @@ ActiveProject(kind, id, name, production?, revision, savedRevision, workspace)
 revision-safe saves, autosave failure, explicit discard, editor projects, JSON backward compatibility),
 `WorkspaceAutosaveTest` (debounced save, last edit wins), plus Phase B's `ProjectCatalogTest`, `FikradoEngineTest`.
 
-### Still open (Phase D)
+### Closed in Phase D
 
-The editor project's document is still the inherited format held by its view model (one per open editor
-project); folding it into `ProductionProject` (with the original JSON kept as a payload) and moving its export
-progress onto the render queue are Phase D.
+The editor project's document and its export progress were the two open points; §10 covers both.
+
+---
+
+## 10. Phase D — one project model, one export queue
+
+### One canonical document
+
+`ProductionProject` is the canonical document of **every** project. A new optional field,
+`legacySource: LegacyProjectSource`, holds the content of an editor project (`project.json`) or a drawing
+(`drawing.svg` + its name) **verbatim, as text** — every field, including ones this version does not know, survives.
+What the shared workspaces can use directly is projected onto the canonical fields: name, created/modified
+times and the media it uses (`assets`: sources, sounds, picture overlays, with kind and length). The editor's
+timeline is *not* re-interpreted into scenes: that mapping would be lossy, so the verbatim document stays
+authoritative for the editor.
+
+- Project ids are kept: an editor project and a drawing keep their folder's id; catalog keys (`editor:<id>`,
+  `drawing:<id>`) are unchanged, so nothing is listed twice and nothing disappears.
+- Old production files (no `legacySource`) read unchanged; the field is written only when present.
+
+`core.production.migration.ProjectDocuments` is the **one owner** of project documents (one lock, one repository:
+`files/production-projects/`):
+
+| Who | Reads / writes through |
+|---|---|
+| Editor (`ProjectStore`) | `document(EDITOR, id)` / `saveDocument(EDITOR, …)` — the editor still speaks `SavedProject` JSON, but it lives inside the canonical project |
+| Drawing editor (`SvgDrawingStore`) | `project(id)` / `saveDocument(DRAWING, …)` |
+| Studio workspaces (`WorkspaceAutosave`, `ProductionStudioRoute`) | `saveProduction(project)` — keeps the document and media the editor saved meanwhile (field-level merge, tested) |
+| Project list (`ProjectCatalog`) | `all()` — canonical projects of every kind; entries of the older readers only for projects that are not canonical (failed / rolled back) |
+| Open project (`WorkspaceSession`) | `openEditorProject(…, canonical =)` — every workspace sees the same canonical data; productions are edited in the Studio workspaces, editor projects and drawings in their own editors |
+
+`saveDocument` checks the text before writing (an editor document that does not parse never replaces a good one)
+and never overwrites a production or a project of another kind with the same id.
+
+### Safe migration (`LegacyProjectMigrator`, version 1)
+
+Runs at every start (`AppContainer`, IO), idempotent: only what is not migrated yet is touched.
+
+1. **Originals are read-only.** `FileLegacyOriginals` only lists and reads `projects/<id>/project.json` and
+   `drawings/<id>/drawing.svg`. Media, thumbnails and folders stay where they are. Nothing is moved or deleted.
+2. **Journal first** (`files/fikrado-migration/journal.json`, atomic): `PENDING` → canonical written → `WRITTEN` →
+   read back and checked → `VERIFIED`.
+3. **Verification:** same id, kind, checksum (SHA-256 of the original), verbatim content, and the original
+   unchanged since it was read. Only then does the canonical document own the project.
+4. **Failure:** the canonical copy this run wrote is removed (only if it is exactly that copy); `FAILED` with the
+   reason and an attempt count; the project keeps opening and saving **through its original, the old way**.
+   Retried automatically up to 3 times, again whenever the original changes, and on demand (Projects › Isku day).
+5. **Interrupted run:** `PENDING` without a canonical file → redone; canonical file without `VERIFIED` → verified
+   and finished. Deterministic output: the same original always gives byte-identical canonical JSON.
+6. **Conflicts** (id used by a production or another kind; original changed after it was migrated *and* edited
+   here; unreadable canonical file) → `CONFLICT`, neither file changed, shown in Projects.
+7. **Rollback** (Projects › Asal, with confirmation): the canonical document is moved to
+   `files/fikrado-migration/recovery/` (kept, with every edit since migration), journal `ROLLED_BACK`, the original
+   opens again. It is not migrated again until asked.
+8. **Deletion by the user** is journalled (`DELETED`), so a leftover original never resurrects a deleted project.
+
+The older readers (`ProjectStore.read` of `project.json`, `SvgDrawingStore` of `drawing.svg`) are **kept**: they
+serve every project that is not canonical. They are removed only after compatibility is demonstrated on real
+installs (Phase E decides).
+
+### One export queue
+
+`RenderQueue` now runs two kinds of work in one line, on one worker:
+
+- `RenderPlan` — production renders (durable; re-queued if the process died while running);
+- `QueueTask` — editor exports (`FikradoEngine.convert` queues the `ConversionJob` and waits; events still reach
+  the editor, `ExportService` still keeps the process in the foreground and shows the notification).
+
+One record for both (`RenderJobSnapshot`: `kind`, `label`, `attempt`, `retryOf`, `dedupeKey`, status, progress,
+issues), observed by the Render workspace and Studio (`ExportQueueList`, with Jooji / Isku day).
+
+- **Duplicates:** a job whose key is already queued or running is refused — same output URI for renders
+  (`duplicate_job` issue), `editor:<project>:<format>` for editor exports (`FailureReason.ALREADY_EXPORTING`).
+- **Cancel:** from the queue, or by cancelling the waiting editor (its Cancel button) — the queue job stops too.
+- **Retry:** `retry(jobId)` runs a failed or cancelled job again as a new job (`<id>~retry<n>`), keeping the
+  first record.
+- **Lifecycle:** an editor export cannot outlive its process (its sources are content URIs held by the editor);
+  one that was queued or running when the app died is restored as `FAILED` / `interrupted`, never as running,
+  and is exported again from the editor.
+- A late progress report never reopens an ended job; a job cancelled while its backend finishes stays cancelled.
+- Not exports and therefore not queued: internal intermediate renders of nested edits into the cache
+  (`FfmpegNestedRenderer`) and analysis passes (silences, waveforms, thumbnails).
+
+### Files
+
+core: `production/model/ProductionProject.kt`, `ProductionProjectJson.kt` (legacySource);
+`production/migration/` (`LegacyDocuments.kt`, `LegacyProjectMigrator.kt`, `MigrationJournal.kt`,
+`ProjectDocuments.kt`, `FileLegacyOriginals.kt`); `production/persistence/ProductionProjectRepository.kt`
+(`loadReadable`); `production/render/RenderQueue.kt`, `RenderJobStore.kt`, `ProductionRenderSubmission.kt`;
+`fikrado/engine/FikradoEngine.kt`; `fikrado/projects/ProjectCatalog.kt`; `fikrado/workspace/WorkspaceSession.kt`;
+`engine/ConversionJob.kt` (two failure reasons).
+app: `di/AppContainer.kt`, `projects/ProjectStore.kt`, `svgedit/SvgDrawingStore.kt`, `ProductionStudioRoute.kt`,
+`fikrado/FikradoShell.kt`, `fikrado/StudioWorkspaces.kt`, `MainActivity.kt`, `conversion/ConversionViewModel.kt`,
+`conversion/ConversionMessages.kt`, `res/values/strings.xml`.
+
+### Tests
+
+`LegacyProjectMigrationTest` (14) with real-format fixtures (`core/src/test/resources/legacy-fixtures/`: a full
+editor project with an unknown future field, a minimal older one with a blank name, one with a nested edit and an
+editor left open above, a half-written file, one whose id does not match its folder, an SVG drawing with its
+name): every type migrated with id and verbatim content; originals byte-for-byte unchanged; deterministic and
+idempotent; interrupted after writing and before writing; original changing during migration; failed projects
+readable and saved the old way, retry; rollback keeps the edits; id conflicts; editor and Studio saves merged;
+born-canonical documents and refused bad saves; deletion not resurrected; catalog lists each project once;
+pre-Phase D production files read.
+`UnifiedRenderQueueTest` (11): renders and editor exports in one FIFO queue; progress; cancel queued and running;
+duplicate refusal (output and editor key) and reuse after the end; retry as new attempts; interrupted editor export
+restored as failed; older stored jobs read with defaults; through `DefaultFikradoEngine`: editor export waits
+behind a render, duplicate refused, caller cancellation cancels the job, failures recorded.
+Existing `RenderQueueTest`, `RenderJobStoreTest`, `FikradoEngineTest`, `WorkspaceSessionTest`, `ProjectCatalogTest`
+unchanged and passing.

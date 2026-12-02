@@ -3,6 +3,21 @@ package com.cuscus.ffmpeggui.core.fikrado.engine
 import com.cuscus.ffmpeggui.core.engine.ConversionEvent
 import com.cuscus.ffmpeggui.core.engine.ConversionJob
 import com.cuscus.ffmpeggui.core.engine.ConversionOutcome
+import com.cuscus.ffmpeggui.core.engine.FailureReason
+import com.cuscus.ffmpeggui.core.production.render.DuplicateRenderJobException
+import com.cuscus.ffmpeggui.core.production.render.EngineId
+import com.cuscus.ffmpeggui.core.production.render.EngineProgress
+import com.cuscus.ffmpeggui.core.production.render.EngineRenderResult
+import com.cuscus.ffmpeggui.core.production.render.QueueTask
+import com.cuscus.ffmpeggui.core.production.render.RenderExecutionResult
+import com.cuscus.ffmpeggui.core.production.render.RenderIssue
+import com.cuscus.ffmpeggui.core.production.render.RenderJobStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.withContext
 import com.cuscus.ffmpeggui.core.production.model.ProductionProject
 import com.cuscus.ffmpeggui.core.production.render.EngineRegistry
 import com.cuscus.ffmpeggui.core.production.render.FfmpegProductionAdapter
@@ -28,8 +43,12 @@ import java.util.UUID
  *
  * - [render] plans a production against the registered backends, then queues it
  *   (durable jobs, progress, cancellation) — scenes, documentaries, stories.
- * - [convert] runs one editor job (a clip, a timeline, a sound, a picture, a GIF,
- *   a command) to completion, reporting its progress — what the editor exports.
+ * - [convert] queues one editor job (a clip, a timeline, a sound, a picture, a GIF,
+ *   a command) in the same queue and waits for it — what the editor exports.
+ *
+ * Both kinds of work go through one RenderQueue: one line, one worker, one list of
+ * [jobs] with status, progress and errors, one [cancel] and one [retry]. The same
+ * output can never be queued twice at once.
  *
  * Which backend does the work (today FFmpeg, through ConversionEngine and the
  * FFmpeg production adapter) is chosen behind this interface and never shown to
@@ -46,14 +65,31 @@ interface FikradoEngine {
         options: ProductionExportOptions = ProductionExportOptions(),
     ): RenderSubmissionResult
 
-    /** Stops a queued or running render; false when it had already ended. */
+    /** Stops a queued or running job (a render or an editor export); false when it had already ended. */
     suspend fun cancel(jobId: RenderJobId): Boolean
+
+    /**
+     * Runs failed or cancelled job [jobId] again as a new job; null when it cannot be
+     * (still running, succeeded, or an editor export from before the app restarted).
+     */
+    suspend fun retry(jobId: RenderJobId): RenderJobSnapshot?
 
     /** Forgets a finished render's stored record (its file stays where it was saved). */
     suspend fun forget(jobId: RenderJobId)
 
-    /** Runs one editor job; cancelling the calling coroutine stops it. */
-    suspend fun convert(job: ConversionJob, onEvent: (ConversionEvent) -> Unit = {}): ConversionOutcome
+    /**
+     * Queues one editor job in the export queue and waits for its outcome; events
+     * reach [onEvent] while it runs. Cancelling the calling coroutine cancels the
+     * job. [dedupeKey] names what it makes (e.g. "editor:<project id>"): while a job
+     * with that key is queued or running, another is refused with
+     * FailureReason.ALREADY_EXPORTING. [label] is what the queue shows.
+     */
+    suspend fun convert(
+        job: ConversionJob,
+        label: String = "Editor export",
+        dedupeKey: String? = null,
+        onEvent: (ConversionEvent) -> Unit = {},
+    ): ConversionOutcome
 }
 
 /**
@@ -105,10 +141,79 @@ class DefaultFikradoEngine(
 
     override suspend fun cancel(jobId: RenderJobId): Boolean = queue.cancel(jobId)
 
+    override suspend fun retry(jobId: RenderJobId): RenderJobSnapshot? {
+        restored.await()
+        return try {
+            queue.retry(jobId)
+        } catch (duplicate: DuplicateRenderJobException) {
+            null
+        }
+    }
+
     override suspend fun forget(jobId: RenderJobId) {
         runCatching { store?.delete(jobId) }
     }
 
-    override suspend fun convert(job: ConversionJob, onEvent: (ConversionEvent) -> Unit): ConversionOutcome =
-        backend.run(job, onEvent)
+    override suspend fun convert(
+        job: ConversionJob,
+        label: String,
+        dedupeKey: String?,
+        onEvent: (ConversionEvent) -> Unit,
+    ): ConversionOutcome {
+        restored.await()
+        val jobId = RenderJobId(UUID.randomUUID().toString())
+        val outcome = CompletableDeferred<ConversionOutcome>()
+        val task = QueueTask(jobId, EDITOR_ENGINE_ID, label, dedupeKey ?: "editor-job:${job.hashCode()}") { onProgress ->
+            val result = try {
+                backend.run(job) { event ->
+                    if (event is ConversionEvent.Progress && event.fraction.isFinite()) {
+                        onProgress(EngineProgress(event.fraction.coerceIn(0f, 1f)))
+                    }
+                    onEvent(event)
+                }
+            } catch (cancelled: CancellationException) {
+                outcome.complete(ConversionOutcome.Cancelled)
+                throw cancelled
+            }
+            outcome.complete(result)
+            when (result) {
+                is ConversionOutcome.Success -> RenderExecutionResult(
+                    engineId = EDITOR_ENGINE_ID,
+                    renderResult = EngineRenderResult(success = true, outputUri = result.outputPath),
+                )
+                is ConversionOutcome.Failure -> RenderExecutionResult(
+                    engineId = EDITOR_ENGINE_ID,
+                    issues = listOf(RenderIssue(result.reason.name.lowercase(), "export", result.detail.ifBlank { result.reason.name })),
+                )
+                ConversionOutcome.Cancelled -> throw CancellationException("Export cancelled.")
+            }
+        }
+        try {
+            queue.enqueue(task)
+        } catch (duplicate: DuplicateRenderJobException) {
+            return ConversionOutcome.Failure(FailureReason.ALREADY_EXPORTING, duplicate.existing.jobId.value)
+        }
+        try {
+            val ended = queue.jobs
+                .mapNotNull { jobs -> jobs.firstOrNull { it.jobId == jobId } }
+                .first { !it.isActive }
+            if (outcome.isCompleted) return outcome.await()
+            return when (ended.status) {
+                RenderJobStatus.CANCELLED -> ConversionOutcome.Cancelled
+                else -> ConversionOutcome.Failure(
+                    FailureReason.QUEUE_FAILED,
+                    ended.issues.joinToString("; ") { it.message }.ifBlank { ended.status.name },
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            // The caller stopped waiting (the editor's Cancel): the job stops too.
+            withContext(NonCancellable) { queue.cancel(jobId) }
+            throw cancelled
+        }
+    }
+
+    companion object {
+        /** The queue's engine id of editor exports: the same FFmpeg backend as productions. */
+        val EDITOR_ENGINE_ID = EngineId("fikrado.ffmpeg.editor")
+    }
 }

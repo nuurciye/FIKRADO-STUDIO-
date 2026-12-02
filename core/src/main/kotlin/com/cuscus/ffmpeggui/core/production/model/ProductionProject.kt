@@ -84,8 +84,47 @@ data class ProductionProject(
     val scenes: List<ProductionScene>,
     val assets: List<ProductionAsset>,
     val metadata: ProjectMetadata = ProjectMetadata(),
+    /**
+     * Set when this canonical document was made from an older project document
+     * (an editor project or a drawing, see LegacyProjectMigrator). Optional in JSON:
+     * written only when present, so production files written before it read unchanged.
+     */
+    val legacySource: LegacyProjectSource? = null,
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
     }
 }
+
+/** The kinds of project document FIKRADO Studio kept before ProductionProject was canonical. */
+enum class LegacyProjectKind {
+    /** The FFmpeg GUI editor's project.json (ProjectStore). */
+    EDITOR,
+
+    /** An SVG drawing (SvgDrawingStore). */
+    DRAWING,
+}
+
+/**
+ * The content of an older project document, owned by its canonical ProductionProject.
+ *
+ * [document] is kept as text, byte for byte, never re-encoded: every field of the
+ * older format, including ones this version does not understand, survives. It
+ * starts as the original file's text and afterwards holds what that document's
+ * editor saves. The original file itself is never written again; [originalLocation]
+ * and [originalChecksumSha256] identify it so it can be verified or restored.
+ */
+data class LegacyProjectSource(
+    val kind: LegacyProjectKind,
+    /** The original format's marker, e.g. "FFmpeg GUI project" or "svg". */
+    val format: String,
+    val formatVersion: Int? = null,
+    /** Where the untouched original lives, relative to the app's files. */
+    val originalLocation: String,
+    val originalChecksumSha256: String,
+    /** Which migration made this document (LegacyProjectMigrator.VERSION). */
+    val migratorVersion: Int,
+    val document: String,
+    /** Small values that belonged to the document but not to its file (a drawing's name). */
+    val attributes: Map<String, String> = emptyMap(),
+)

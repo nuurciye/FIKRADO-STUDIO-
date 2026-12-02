@@ -113,6 +113,12 @@ enum class FailureReason {
 
     /** The marks could not be written into the finished file; it is not handed out. */
     AI_MARKS_FAILED,
+
+    /** The same export is already queued or running in the export queue; it is not run twice. */
+    ALREADY_EXPORTING,
+
+    /** The export queue ended the job without an outcome (interrupted, or failed before it began); the detail says why. */
+    QUEUE_FAILED,
 }
 
 /** How the picture of a finished video was encoded. */

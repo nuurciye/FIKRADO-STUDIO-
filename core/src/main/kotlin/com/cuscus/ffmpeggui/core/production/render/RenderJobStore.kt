@@ -21,6 +21,14 @@ interface RenderJobStore {
     suspend fun save(job: StoredRenderJob)
     suspend fun loadAll(): List<StoredRenderJob>
     suspend fun delete(jobId: RenderJobId)
+
+    /**
+     * The record of a queued editor export (QueueTask): only its snapshot, because
+     * its work exists only in the process that queued it. Kept so that an export
+     * the app was stopped in the middle of shows as interrupted, never as running.
+     */
+    suspend fun saveTask(snapshot: RenderJobSnapshot) {}
+    suspend fun loadTasks(): List<RenderJobSnapshot> = emptyList()
 }
 
 /**
@@ -76,15 +84,47 @@ class JsonFileRenderJobStore(
     }
 
     override suspend fun delete(jobId: RenderJobId) = withContext(Dispatchers.IO) {
-        val file = fileFor(jobId)
-        if (file.exists() && !file.delete()) throw IOException("Could not delete render job: $file")
+        for (file in listOf(fileFor(jobId), taskFileFor(jobId))) {
+            if (file.exists() && !file.delete()) throw IOException("Could not delete render job: $file")
+        }
     }
 
-    private fun fileFor(jobId: RenderJobId): File {
-        val safe = jobId.value.toByteArray(Charsets.UTF_8).joinToString("") { byte ->
-            "%02x".format(byte.toInt() and 0xff)
+    override suspend fun saveTask(snapshot: RenderJobSnapshot) = withContext(Dispatchers.IO) {
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Could not create render-job directory: $directory")
         }
-        return File(directory, "$safe.render.json")
+        val destination = taskFileFor(snapshot.jobId)
+        val temporary = File(directory, "${destination.name}.tmp")
+        try {
+            temporary.writeText(RenderJobStoreJson.encodeTask(snapshot), Charsets.UTF_8)
+            try {
+                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+        Unit
+    }
+
+    /** Task records that cannot be read are skipped: they hold no work and no project data. */
+    override suspend fun loadTasks(): List<RenderJobSnapshot> = withContext(Dispatchers.IO) {
+        if (!directory.exists()) return@withContext emptyList()
+        directory.listFiles { file -> file.isFile && file.name.endsWith(TASK_SUFFIX) }.orEmpty()
+            .sortedBy { it.name }
+            .mapNotNull { file -> runCatching { RenderJobStoreJson.decodeTask(file.readText(Charsets.UTF_8)) }.getOrNull() }
+    }
+
+    private fun hex(jobId: RenderJobId): String =
+        jobId.value.toByteArray(Charsets.UTF_8).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+    private fun fileFor(jobId: RenderJobId): File = File(directory, "${hex(jobId)}.render.json")
+
+    private fun taskFileFor(jobId: RenderJobId): File = File(directory, "${hex(jobId)}$TASK_SUFFIX")
+
+    private companion object {
+        const val TASK_SUFFIX = ".task.json"
     }
 }
 
@@ -116,17 +156,59 @@ private object RenderJobStoreJson {
                 put("options", Json.Obj(job.plan.output.options.mapValues { Json.Str(it.value) }))
             })
         })
-        put("snapshot", jsonObject {
-            put("jobId", job.snapshot.jobId.value)
-            put("status", job.snapshot.status.name)
-            put("engineId", job.snapshot.engineId.value)
-            put("progress", job.snapshot.progress?.fraction)
-            put("progressMessage", job.snapshot.progress?.message)
-            put("outputUri", job.snapshot.outputUri)
-            putList("issues", job.snapshot.issues) { issue -> jsonObject {
-                put("code", issue.code); put("path", issue.path); put("message", issue.message)
-            } }
-        })
+        put("snapshot", writeSnapshot(job.snapshot))
+    }
+
+    fun encodeTask(snapshot: RenderJobSnapshot): String = JsonText.write(jsonObject {
+        put("storeVersion", 1)
+        put("task", writeSnapshot(snapshot))
+    })
+
+    fun decodeTask(text: String): RenderJobSnapshot {
+        val root = JsonText.parse(text) as? Json.Obj ?: throw IllegalArgumentException("Stored task must be a JSON object.")
+        require(root.requiredInt("storeVersion") == 1) { "Unsupported render-job store version." }
+        return readSnapshot(root.requiredObject("task"))
+    }
+
+    private fun writeSnapshot(snapshot: RenderJobSnapshot) = jsonObject {
+        put("jobId", snapshot.jobId.value)
+        put("status", snapshot.status.name)
+        put("engineId", snapshot.engineId.value)
+        put("progress", snapshot.progress?.fraction)
+        put("progressMessage", snapshot.progress?.message)
+        put("outputUri", snapshot.outputUri)
+        putList("issues", snapshot.issues) { issue -> jsonObject {
+            put("code", issue.code); put("path", issue.path); put("message", issue.message)
+        } }
+        // Written since the unified queue (Phase D); absent in older files, read with defaults.
+        put("kind", snapshot.kind.name)
+        put("label", snapshot.label)
+        put("attempt", snapshot.attempt)
+        put("retryOf", snapshot.retryOf?.value)
+        put("dedupeKey", snapshot.dedupeKey)
+    }
+
+    private fun readSnapshot(s: Json.Obj): RenderJobSnapshot {
+        val progress = s.optionalFloat("progress")?.let { fraction ->
+            EngineProgress(fraction, s.optionalString("progressMessage"))
+        }
+        val issues = s.requiredArray("issues").mapIndexed { index, value ->
+            val issue = value as? Json.Obj ?: error("snapshot.issues[$index] must be an object.")
+            RenderIssue(issue.requiredString("code"), issue.requiredString("path"), issue.requiredString("message"))
+        }
+        return RenderJobSnapshot(
+            jobId = RenderJobId(s.requiredString("jobId")),
+            status = s.requiredEnum("status"),
+            engineId = EngineId(s.requiredString("engineId")),
+            progress = progress,
+            outputUri = s.optionalString("outputUri"),
+            issues = issues,
+            kind = s.optionalString("kind")?.let { name -> RenderJobKind.entries.firstOrNull { it.name == name } } ?: RenderJobKind.PRODUCTION,
+            label = s.optionalString("label"),
+            attempt = (s["attempt"] as? Json.Num)?.text?.toIntOrNull() ?: 1,
+            retryOf = s.optionalString("retryOf")?.let(::RenderJobId),
+            dedupeKey = s.optionalString("dedupeKey"),
+        )
     }
 
     private fun read(root: Json.Obj): StoredRenderJob {
@@ -154,30 +236,11 @@ private object RenderJobStoreJson {
                 options = output.optionalStringMap("options"),
             ),
         )
-        val s = root.requiredObject("snapshot")
-        val snapshotId = RenderJobId(s.requiredString("jobId"))
-        val engineId = EngineId(s.requiredString("engineId"))
-        require(snapshotId == plan.jobId && engineId == plan.engineId) {
+        val snapshot = readSnapshot(root.requiredObject("snapshot"))
+        require(snapshot.jobId == plan.jobId && snapshot.engineId == plan.engineId) {
             "Stored plan and snapshot identity mismatch."
         }
-        val progress = s.optionalFloat("progress")?.let { fraction ->
-            EngineProgress(fraction, s.optionalString("progressMessage"))
-        }
-        val issues = s.requiredArray("issues").mapIndexed { index, value ->
-            val issue = value as? Json.Obj ?: error("snapshot.issues[$index] must be an object.")
-            RenderIssue(issue.requiredString("code"), issue.requiredString("path"), issue.requiredString("message"))
-        }
-        return StoredRenderJob(
-            plan,
-            RenderJobSnapshot(
-                jobId = snapshotId,
-                status = s.requiredEnum("status"),
-                engineId = engineId,
-                progress = progress,
-                outputUri = s.optionalString("outputUri"),
-                issues = issues,
-            )
-        )
+        return StoredRenderJob(plan, snapshot)
     }
 
     private fun Json.Obj.requiredObject(key: String) =
