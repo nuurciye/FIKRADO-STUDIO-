@@ -150,30 +150,35 @@ class RenderQueueTest {
         }
     } }
 
-    @Test(timeout = 20_000) fun restoreRequeuesJobsInterruptedWhileRunning() { runBlocking {
+    @Test(timeout = 20_000) fun restoreMarksJobsRunningAtProcessDeathInterruptedAndRetryRendersThemAgain() { runBlocking {
         val directory = Files.createTempDirectory("fikrado-queue-recovery").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val store = JsonFileRenderJobStore(directory)
             val interrupted = plan("interrupted")
+            val waiting = plan("waiting")
             store.save(StoredRenderJob(
                 interrupted,
                 RenderJobSnapshot(interrupted.jobId, RenderJobStatus.RUNNING, interrupted.engineId, EngineProgress(0.6f))
             ))
+            store.save(StoredRenderJob(waiting, RenderJobSnapshot(waiting.jobId, RenderJobStatus.QUEUED, waiting.engineId)))
             val queue = RenderQueue(scope, RenderOrchestrator(EngineRegistry(listOf(QueueAdapter()))), store)
             queue.restore()
 
-            val terminal = queue.jobs.first { jobs ->
-                jobs.singleOrNull()?.status in setOf(
-                    RenderJobStatus.SUCCEEDED, RenderJobStatus.FAILED, RenderJobStatus.CANCELLED
-                )
-            }
-            assertEquals(
-                "Recovered render did not succeed. Issues: ${terminal.single().issues}",
-                RenderJobStatus.SUCCEEDED,
-                terminal.single().status,
-            )
-            assertEquals(RenderJobStatus.SUCCEEDED, store.loadAll().single().snapshot.status)
+            // Phase F: a render cut off mid-file is never resumed or shown as done.
+            val cut = queue.find(interrupted.jobId)!!
+            assertEquals(RenderJobStatus.INTERRUPTED, cut.status)
+            assertEquals(RenderQueue.INTERRUPTED, cut.issues.single().code)
+            assertEquals(RenderJobStatus.INTERRUPTED, store.loadAll().first { it.plan.jobId == interrupted.jobId }.snapshot.status)
+            // A render that had not started yet runs.
+            val ran = queue.jobs.first { jobs -> jobs.any { it.jobId == waiting.jobId && !it.isActive } }
+            assertEquals(RenderJobStatus.SUCCEEDED, ran.first { it.jobId == waiting.jobId }.status)
+            // Retry renders the interrupted one again, from the beginning, as a new attempt.
+            val retry = requireNotNull(queue.retry(interrupted.jobId))
+            assertEquals(2, retry.attempt)
+            val done = queue.jobs.first { jobs -> jobs.any { it.jobId == retry.jobId && !it.isActive } }.first { it.jobId == retry.jobId }
+            assertEquals(RenderJobStatus.SUCCEEDED, done.status)
+            assertEquals(RenderJobStatus.INTERRUPTED, queue.find(interrupted.jobId)!!.status)
         } finally {
             scope.cancel()
             directory.deleteRecursively()

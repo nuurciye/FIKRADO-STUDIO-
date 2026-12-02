@@ -15,8 +15,10 @@ import java.util.UUID
  * ordinary files whatever the content provider behind the URI is.
  *
  * Every session gets its own directory under [root]. Directories left behind by
- * a killed process are removed the next time a session is opened; this assumes
- * a single conversion at a time, which is what the app does.
+ * a killed process are removed the next time a session is opened. Sessions still
+ * open in this process are never touched: an export running in the background
+ * (the export queue) and a part rendered for the editor meanwhile each keep their
+ * own staged files (before Phase F every open removed all the others).
  */
 class CacheSourceStager(
     private val contentResolver: ContentResolver,
@@ -29,15 +31,28 @@ class CacheSourceStager(
     )
 
     override fun open(): StagingSession {
-        root.listFiles()?.forEach { it.deleteRecursively() }
-        val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
-        return CacheStagingSession(contentResolver, directory)
+        val directory = File(root, UUID.randomUUID().toString())
+        synchronized(live) {
+            // Left by a process that died: no session of this process owns it.
+            root.listFiles()?.filter { it.absolutePath !in live }?.forEach { it.deleteRecursively() }
+            directory.mkdirs()
+            live += directory.absolutePath
+        }
+        return CacheStagingSession(contentResolver, directory) {
+            synchronized(live) { live -= directory.absolutePath }
+        }
+    }
+
+    internal companion object {
+        /** The session directories open in this process, whichever stager opened them. */
+        val live: MutableSet<String> = HashSet()
     }
 }
 
 private class CacheStagingSession(
     private val contentResolver: ContentResolver,
     private val directory: File,
+    private val onClosed: () -> Unit,
 ) : StagingSession {
 
     private var counter = 0
@@ -59,6 +74,7 @@ private class CacheStagingSession(
 
     override fun close() {
         directory.deleteRecursively()
+        onClosed()
     }
 
     /** Keeps the extension (FFmpeg uses it to guess formats) and neutralises the rest. */

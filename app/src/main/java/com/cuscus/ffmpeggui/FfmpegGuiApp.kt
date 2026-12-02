@@ -24,6 +24,8 @@ class FfmpegGuiApp : Application() {
                     startedActivities++
                     // Back on screen: a notification about a finished export has done its job.
                     container.exportNotifier.clearResult()
+                    // An export that began while the app was in the background gets its foreground service now.
+                    (container.exportNotifier as? com.cuscus.ffmpeggui.export.AndroidExportNotifier)?.appVisible()
                     container.workNotifier.clearResults()
                 }
                 override fun onActivityStopped(activity: Activity) {

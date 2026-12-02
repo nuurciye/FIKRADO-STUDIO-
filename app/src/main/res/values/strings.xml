@@ -723,6 +723,8 @@
     <string name="export_stage_marking">Marking the AI voice</string>
     <string name="export_eta_minutes">about %1$d min left</string>
     <string name="export_eta_seconds">%1$d s left</string>
+    <string name="export_queue_more">%1$s · %2$d more in the queue</string>
+    <string name="export_queue_waiting">%1$d export(s) waiting in the queue</string>
     <string name="export_action_cancel">Cancel</string>
     <string name="export_done_title">Export finished</string>
     <string name="export_done_text">%1$s is ready</string>

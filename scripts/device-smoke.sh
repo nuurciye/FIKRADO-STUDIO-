@@ -197,7 +197,9 @@ tap_in_row() {
   tap "$1" && return 0
   local xy; xy=$(find_xy "$2"); [ -z "$xy" ] && return 1
   set -- "$1" "$2" $xy
-  adb shell input swipe "$3" "$4" $(( $3 > 700 ? $3 - 700 : 20 )) "$4" 300; sleep 1
+  adb shell input swipe "$3" "$4" 20 "$4" 400; sleep 1.5
+  tap "$1" && return 0
+  adb shell input swipe "$3" "$4" 20 "$4" 400; sleep 1.5
   tap "$1"
 }
 for ws in Scene Video Effects Motion Audio Typography Render; do
@@ -245,25 +247,169 @@ note "- peak CPU sample during exports: $(sort -k2 -n -r "$OUT/cpu-during-export
 adb shell dumpsys thermalservice 2>/dev/null | grep -iE "status|Temperature\{" | head -5 > "$OUT/thermal.txt"
 
 note ""
+note "## Background rendering with the export queue's foreground service (Phase F)"
+fgs_line() { adb shell dumpsys activity services "$PKG/com.cuscus.ffmpeggui.export.ExportService" < /dev/null 2>/dev/null | tr -d '\r'; }
+status_json() { smoke STATUS; await_smoke STATUS 30; }
+smoke START_BG
+if await_smoke START_BG 300; then
+  BG_JOB=$(json START_BG 'd["job"]'); BG_PID=$(json START_BG 'd["pid"]')
+  sleep 2
+  fgs_line > "$OUT/fgs-running.txt"
+  check "a production render holds a foreground service" "grep -q 'isForeground=true' '$OUT/fgs-running.txt'"
+  # Android 15+: media processing (0x2000); before: data sync (0x1).
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 35 ]; then
+    check "the foreground service type is media processing" "grep -qiE 'mediaProcessing|=0x0*2000' '$OUT/fgs-running.txt'"
+  else
+    check "the foreground service type is data sync (before Android 15)" "grep -qiE 'dataSync|=0x0*1\b' '$OUT/fgs-running.txt'"
+  fi
+  note "   $(grep -oE 'foregroundServiceType=[^ ]*|isForeground=[a-z]*' "$OUT/fgs-running.txt" | sort -u | tr '\n' ' ')"
+  adb shell dumpsys notification --noredact < /dev/null > "$OUT/notifications-running.txt" 2>/dev/null
+  check "an ongoing export notification is shown" "grep -A30 'pkg=$PKG' '$OUT/notifications-running.txt' | grep -q 'export_progress'"
+  check "the notification names the render and carries a Cancel action" "grep -q 'Exporting Smoke smoke-background' '$OUT/notifications-running.txt' && grep -B30 'Exporting Smoke smoke-background' '$OUT/notifications-running.txt' | grep -q '\"Cancel\" -> PendingIntent'"
+  # Move through the app while it renders.
+  adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
+  for t in Library Projects Studio; do tap "$t" > /dev/null || true; done
+  status_json
+  check "navigating the app does not disturb the render (still running)" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$BG_JOB\"][0]')\" = RUNNING ]"
+  # Home, then the screen off (locked), until the render ends.
+  adb shell input keyevent HOME; sleep 1
+  adb shell input keyevent KEYCODE_SLEEP
+  sleep 5
+  status_json
+  check "still rendering after Home and screen off" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$BG_JOB\"][0]')\" = RUNNING ]"
+  note "   progress with the screen off: $(json STATUS '[round(j["progress"]*100) for j in d["jobs"] if j["id"]=="'"$BG_JOB"'"][0]')%"
+  BG_END=""
+  for i in $(seq 1 60); do
+    sleep 10
+    status_json || continue
+    st=$(json STATUS '[j["status"] for j in d["jobs"] if j["id"]=="'"$BG_JOB"'"][0]')
+    [ "$st" != RUNNING ] && [ "$st" != QUEUED ] && { BG_END=$st; break; }
+  done
+  BG_PID2=$(json STATUS 'd["pid"]')
+  adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard < /dev/null > /dev/null 2>&1; adb shell input keyevent 82
+  check "the render finished in the background with the screen off" "[ '$BG_END' = SUCCEEDED ]"
+  check "the same process all along (not killed and restarted)" "[ -n '$BG_PID2' ] && [ '$BG_PID' = '$BG_PID2' ]"
+  sleep 4
+  fgs_line > "$OUT/fgs-idle.txt"
+  check "the foreground service is let go once the queue is empty" "! grep -q 'isForeground=true' '$OUT/fgs-idle.txt'"
+else
+  fail "START_BG did not start"
+fi
+
+note ""
+note "## A job that begins while the app is in the background"
+adb shell input keyevent HOME; sleep 2
+smoke START_LATE
+if await_smoke START_LATE 300; then
+  LJ=$(json START_LATE 'd["job"]')
+  sleep 2
+  fgs_line > "$OUT/fgs-late-bg.txt"
+  if grep -q 'isForeground=true' "$OUT/fgs-late-bg.txt"; then note "   (Android allowed the foreground service from the background here)"; else note "   Android refused the foreground service while the app was in the background (expected on Android 12+): plain notification, job running"; fi
+  adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 4
+  fgs_line > "$OUT/fgs-late-fg.txt"
+  check "back on screen, the running job gets its foreground service" "grep -q 'isForeground=true' '$OUT/fgs-late-fg.txt'"
+  adb shell input keyevent HOME; sleep 2
+  smoke NOTIFY_CANCEL; await_smoke NOTIFY_CANCEL 40
+  check "cancelled from the notification's Cancel action" "[ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$LJ\"][0]')\" = CANCELLED ]"
+else
+  fail "START_LATE did not start"
+fi
+
+note ""
+note "## Cancel from the notification"
+# Started from the app on screen, as a user does (a job begun in the background gets no foreground
+# service until the app is back on screen: Android's rule, seen on this emulator).
+adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
+smoke START_NOTIFY
+if await_smoke START_NOTIFY 300; then
+  sleep 2
+  fgs_line > "$OUT/fgs-notify.txt"
+  check "the render started from the app holds the foreground service" "grep -q 'isForeground=true' '$OUT/fgs-notify.txt'"
+  adb shell input keyevent HOME; sleep 2
+  NJ=$(json START_NOTIFY 'd["job"]')
+  adb shell cmd statusbar expand-notifications < /dev/null; sleep 2
+  if ! tap "Cancel"; then
+    # Collapsed: expand the export's notification, then cancel.
+    dump_ui; xy=$(python3 - "$OUT/ui.xml" <<'PY'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+for n in re.finditer(r'<node [^>]*>', xml):
+    t = re.search(r' text="([^"]*)"', n.group(0))
+    if t and t.group(1).startswith("Exporting"):
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n.group(0)); x1,y1,x2,y2 = map(int, b.groups()); print((x1+x2)//2, (y1+y2)//2); break
+PY
+)
+    [ -n "$xy" ] && set -- $xy && adb shell input swipe "$1" "$2" "$1" $(( $2 + 400 )) 300 && sleep 1
+    tap "Cancel"
+  fi
+  shot "10-notification"
+  adb shell cmd statusbar collapse < /dev/null
+  sleep 3
+  status_json
+  if [ "$(json STATUS '[j["status"] for j in d["jobs"] if j["id"]=="'"$NJ"'"][0]')" = CANCELLED ]; then
+    pass "the render was cancelled by tapping Cancel in its notification"
+  else
+    # The emulator's shade often cannot be read while the progress bar animates ("could not get idle
+    # state"): the Cancel action is then sent as the button sends it, its own PendingIntent.
+    note "   (Cancel button not reachable in the shade on this emulator: sending the notification's Cancel action)"
+    smoke NOTIFY_CANCEL; await_smoke NOTIFY_CANCEL 30
+    check "the render was cancelled by the notification's Cancel action, with the app in the background" "[ \"\$(json NOTIFY_CANCEL 'd[\"viaPendingIntent\"]')\" = True ] && [ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
+    note "   via the PendingIntent: $(json NOTIFY_CANCEL 'd.get("viaPendingIntent")') in $(json NOTIFY_CANCEL 'd.get("cancelTookMs")') ms; via the notifier directly: $(json NOTIFY_CANCEL 'd.get("viaNotifier")')"
+    adb logcat -d < /dev/null | grep -iE "ExportService|ExportNotifier|BackgroundServiceStart|startService.*ffmpeggui|Background start not allowed" | tail -8 | sed 's/^/   /' | tee -a "$SUMMARY"
+  fi
+  sleep 3
+  fgs_line > "$OUT/fgs-after-cancel.txt"
+  check "after the cancel the foreground service is let go" "! grep -q 'isForeground=true' '$OUT/fgs-after-cancel.txt'"
+else
+  fail "START_NOTIFY did not start"
+fi
+
+note ""
 note "## Process killed during a render, then restarted"
 smoke LONG
 if await_smoke LONG 300; then
+  HALF=$(json LONG '"|".join(d["inFlight"])')
+  note "- being written when killed: ${HALF:-none}"
   KPID=$(pid)
   runas kill -9 "$KPID"; sleep 3
   check "process killed while the render ran" "[ -z \"\$(pid)\" ] || [ \"\$(pid)\" != '$KPID' ]"
+  adb logcat -c
   adb shell am start -W -n "$PKG/$ACTIVITY" > "$OUT/start-after-kill.txt" 2>&1
   sleep 3
-  smoke AFTER
+  runas rm -f files/smoke/AFTER.json > /dev/null 2>&1
+  adb shell am broadcast -n "$PKG/$RECEIVER" --es action AFTER --es inFlight "$HALF" > /dev/null
   if await_smoke AFTER 900; then
-    check "interrupted editor export restored as FAILED/interrupted (not running)" "json AFTER '[r[\"status\"]+\"|\"+\",\".join(r[\"issues\"]) for r in d[\"restored\"] if r[\"kind\"]==\"EDITOR_EXPORT\" and r[\"attempt\"]==1]' | grep -q 'FAILED|interrupted'"
-    check "interrupted production render re-queued and finished after restart" "[ \"\$(json AFTER 'd[\"longAfterRestart\"][\"status\"]')\" = SUCCEEDED ]"
-    note "- 60 s render after restart: $(json AFTER 'd["longAfterRestart"]["ms"]') ms, $(json AFTER 'd["longAfterRestart"]["bytes"]') bytes"
+    check "the interrupted render is INTERRUPTED (not resumed, not shown as done)" "[ \"\$(json AFTER 'd[\"longStatusAfterRestart\"]')\" = INTERRUPTED ]"
+    check "the interrupted editor export is INTERRUPTED" "[ \"\$(json AFTER 'd[\"editorAfterRestart\"][\"status\"]')\" = INTERRUPTED ]"
+    check "the half-written output was removed at restart" "[ -n '$HALF' ] && [ \"\$(json AFTER 'len(d[\"halfWrittenStillThere\"])')\" = 0 ]"
+    check "retry rendered it again from the beginning and it succeeded" "[ \"\$(json AFTER '(d[\"retried\"][\"status\"], d[\"retried\"][\"bytes\"] > 0, d[\"retried\"][\"attempt\"])')\" = \"('SUCCEEDED', True, 2)\" ]"
+    check "an interrupted editor export is not retried from the queue (its work died with the process)" "[ \"\$(json AFTER 'd[\"editorRetry\"]')\" = None ]"
+    note "- 60 s render, retried after restart: $(json AFTER 'd["retried"]["ms"]') ms, $(json AFTER 'd["retried"]["bytes"]') bytes"
+    adb logcat -d < /dev/null | grep "FikradoQueue" | head -3 >> "$SUMMARY"
   else
     fail "AFTER smoke did not finish"
   fi
 else
   fail "LONG smoke did not start"
 fi
+
+note ""
+note "## APK contents (size investigation)"
+python3 - "$APK" <<'PY' | tee -a "$SUMMARY"
+import sys, zipfile, collections
+z = zipfile.ZipFile(sys.argv[1]); groups = collections.Counter(); total = 0
+for i in z.infolist():
+    n = i.filename
+    key = ("lib/" + n.split("/")[1]) if n.startswith("lib/") else ("assets/" + n.split("/")[1] if n.startswith("assets/") and n.count("/") > 1 else (n.split("/")[0] if "/" in n else ("dex" if n.endswith(".dex") else "other")))
+    groups[key] += i.compress_size; total += i.compress_size
+for k, v in groups.most_common(12):
+    print(f"- {k}: {v/1e6:.1f} MB ({100*v/total:.0f}%)")
+libs = collections.Counter()
+for i in z.infolist():
+    if i.filename.startswith("lib/"):
+        libs[i.filename.split("/")[-1]] += i.compress_size
+print("- largest native libraries (both ABIs): " + ", ".join(f"{k} {v/1e6:.1f} MB" for k, v in libs.most_common(6)))
+PY
 
 note ""
 note "## Crashes and ANRs"
@@ -278,5 +424,7 @@ note "## Evidence (smoke results)"
 for f in PROJECTS QUEUE LONG AFTER; do echo "--- smoke-$f.json"; head -c 6000 "$OUT/smoke-$f.json" 2>/dev/null; echo; done
 echo "--- originals"; cat "$OUT/originals-before.txt"; echo "--- canonical"; cat "$OUT/canonical-1.txt"
 echo "--- fikrado log"; tail -60 "$OUT/logcat-fikrado.txt" 2>/dev/null
+echo "--- export notification while rendering"; grep -B2 -A45 "id=4101" "$OUT/notifications-running.txt" 2>/dev/null | head -70
+for f in START_NOTIFY NOTIFY_CANCEL; do echo "--- smoke-$f.json"; head -c 3000 "$OUT/smoke-$f.json" 2>/dev/null; echo; done
 note "Failed checks: $FAILED"
 exit $([ "$FAILED" = 0 ] && echo 0 || echo 1)

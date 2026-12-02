@@ -64,7 +64,31 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
                     "PROJECTS" -> projects(app, result)
                     "QUEUE" -> queue(app, result)
                     "LONG" -> long(app, result)
-                    "AFTER" -> after(app, result)
+                    "AFTER" -> after(app, result, intent.getStringExtra("inFlight").orEmpty().split('|').filter { it.isNotBlank() })
+                    "START_BG" -> start(app, result, "background")
+                    "START_NOTIFY" -> start(app, result, "notify")
+                    "START_LATE" -> start(app, result, "late")
+                    "STATUS" -> status(app, result)
+                    // Sends the notification's own Cancel action (the same PendingIntent its button sends).
+                    "NOTIFY_CANCEL" -> {
+                        val engine = app.container.fikradoEngine
+                        val sentAt = SystemClock.elapsedRealtime()
+                        com.cuscus.ffmpeggui.export.ExportCancelReceiver.intent(app).send()
+                        // The service gets the action on the main thread; under a full CPU that can take a moment.
+                        val viaIntent = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                            engine.jobs.first { jobs -> jobs.none { it.status == RenderJobStatus.RUNNING } }
+                        }
+                        result.put("viaPendingIntent", viaIntent != null).put("cancelTookMs", SystemClock.elapsedRealtime() - sentAt)
+                        if (viaIntent == null) {
+                            // Diagnosis: the notifier's own cancel, as the service calls it.
+                            (app.container.exportNotifier as com.cuscus.ffmpeggui.export.AndroidExportNotifier).cancelRequested()
+                            val direct = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                                engine.jobs.first { jobs -> jobs.none { it.status == RenderJobStatus.RUNNING } }
+                            }
+                            result.put("viaNotifier", direct != null)
+                        }
+                        status(app, result)
+                    }
                 }
                 result.put("ok", true)
             } catch (e: Throwable) {
@@ -145,6 +169,21 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
     )
 
     /** As the editor makes it (ConversionViewModel.withEncoders): the settings' encoders, x264 at their speed. */
+    /** [times] × the 60 s input one after another: a render long enough to outlast the background steps. */
+    private fun longStory(source: Uri, id: String, times: Int): ProductionProject {
+        val one = 60_000L
+        val total = one * times
+        return ProductionProject(
+            id = ProjectId(id), name = "Smoke $id", profile = ProductionProfile.DOCUMENTARY,
+            settings = ProductionSettings(1080, 1920, 30),
+            assets = listOf(ProductionAsset(AssetId("v"), AssetKind.VIDEO, source.toString(), "input.mp4", durationMs = one)),
+            scenes = listOf(ProductionScene(SceneId("s"), "Scene", total,
+                (0 until times).map { i -> ProductionLayer(LayerId("l$i"), LayerKind.VIDEO, i * one, one, AssetId("v")) } +
+                    ProductionStoryTextLayer.caption(total),
+            )),
+        )
+    }
+
     private fun editorJob(app: FfmpegGuiApp, source: Uri, durationMs: Long) = ConversionJob(
         request = ConversionRequest(
             format = OutputFormat.MP4,
@@ -238,6 +277,9 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun inFlight(app: FfmpegGuiApp): List<String> =
+        File(app.filesDir, "fikrado-queue/in-flight.txt").takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
+
     private suspend fun long(app: FfmpegGuiApp, out: JSONObject) {
         val engine = app.container.fikradoEngine
         val source = input(app)
@@ -247,22 +289,54 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
         scope.launch { engine.convert(editorJob(app, source, 10_000L), label = "smoke-long-editor", dedupeKey = "smoke:long-editor") }
         val id = result.queuedJob!!.jobId
         withTimeout(120_000) { engine.jobs.first { jobs -> jobs.any { it.jobId == id && it.status == RenderJobStatus.RUNNING } } }
-        delay(1_500)
+        delay(4_000)
         out.put("before", JSONArray(engine.jobs.value.filter { it.label?.startsWith("Smoke smoke-long") == true || it.label == "smoke-long-editor" }.map { JSONObject().job(it) }))
+        // The file FFmpeg is writing now: half-written when the process is killed.
+        out.put("inFlight", JSONArray(inFlight(app)))
     }
 
-    private suspend fun after(app: FfmpegGuiApp, out: JSONObject) {
+    /**
+     * After a restart: what the queue restored, that the half-written output is gone,
+     * and that the interrupted render, retried, is rendered again from the beginning.
+     */
+    private suspend fun after(app: FfmpegGuiApp, out: JSONObject, beforeInFlight: List<String>) {
         val engine = app.container.fikradoEngine
-        // The queue restores in the background; give it a moment, then report.
         delay(2_000)
         val restored = engine.jobs.value
         out.put("restored", JSONArray(restored.map { JSONObject().job(it) }))
-        val long = restored.firstOrNull { it.label == "Smoke smoke-long" }
-        if (long != null && long.isActive) {
+        out.put("inFlightNow", JSONArray(inFlight(app)))
+        out.put("halfWrittenStillThere", JSONArray(beforeInFlight.filter { File(it).exists() }))
+        val long = restored.lastOrNull { it.label == "Smoke smoke-long" && it.attempt == 1 }
+        out.put("longStatusAfterRestart", long?.status?.name)
+        if (long != null && long.status == RenderJobStatus.INTERRUPTED) {
             val t = SystemClock.elapsedRealtime()
-            out.put("longAfterRestart", JSONObject().job(awaitEnd(app, long.jobId, 600_000)).put("ms", SystemClock.elapsedRealtime() - t)
-                .put("bytes", restored.firstOrNull { it.jobId == long.jobId }?.let { awaitEnd(app, it.jobId, 1_000).outputUri?.let { u -> size(app, u) } } ?: -1))
+            val retry = engine.retry(long.jobId)
+            if (retry != null) {
+                val end = awaitEnd(app, retry.jobId, 600_000)
+                out.put("retried", JSONObject().job(end).put("ms", SystemClock.elapsedRealtime() - t)
+                    .put("bytes", end.outputUri?.let { size(app, it) } ?: -1))
+            }
         }
+        val editor = restored.lastOrNull { it.label == "smoke-long-editor" }
+        out.put("editorAfterRestart", editor?.let { JSONObject().job(it) } ?: JSONObject.NULL)
+        out.put("editorRetry", editor?.let { engine.retry(it.jobId)?.jobId?.value } ?: JSONObject.NULL)
+    }
+
+    /** A 60 s render, left to run: the script sends the app to the background, locks the screen, or cancels it from the notification. */
+    private suspend fun start(app: FfmpegGuiApp, out: JSONObject, name: String) {
+        val engine = app.container.fikradoEngine
+        val target = mediaStoreTarget(app, "fikrado-smoke-$name-${System.currentTimeMillis()}.mp4")
+        val result = engine.render(longStory(input(app), "smoke-$name", 4), target.toString())
+        out.put("accepted", result.accepted).put("issues", JSONArray(result.planning.issues.map { "${it.code}: ${it.message}" }))
+        val id = result.queuedJob!!.jobId
+        withTimeout(120_000) { engine.jobs.first { jobs -> jobs.any { it.jobId == id && it.status == RenderJobStatus.RUNNING } } }
+        out.put("job", id.value).put("pid", android.os.Process.myPid())
+    }
+
+    /** Every job of the queue now, and the process. */
+    private fun status(app: FfmpegGuiApp, out: JSONObject) {
+        out.put("pid", android.os.Process.myPid())
+        out.put("jobs", JSONArray(app.container.fikradoEngine.jobs.value.map { JSONObject().job(it).put("label", it.label).put("progress", it.progress?.fraction ?: -1f) }))
     }
 
     companion object {

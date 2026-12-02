@@ -414,9 +414,13 @@ internal fun ExportQueueList(
                     "waa la sameynayaa" + (job.progress?.fraction?.let { " ${Math.round(it * 100)}%" } ?: "")
                 com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.SUCCEEDED -> "✓ diyaar"
                 com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.FAILED ->
-                    if (job.issues.any { it.code == com.cuscus.ffmpeggui.core.production.render.RenderQueue.INTERRUPTED }) "waa la joojiyay (app-ka ayaa xirmay)"
-                    else "fashil: " + job.issues.joinToString("; ") { it.message }
-                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.CANCELLED -> "waa la joojiyay"
+                    "fashil: " + job.issues.joinToString("; ") { it.message }
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.CANCELLED -> "adiga ayaa joojiyay"
+                // Not cancelled by anyone and not done: the app was stopped, or Android's time limit came.
+                com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.INTERRUPTED ->
+                    if (job.kind == com.cuscus.ffmpeggui.core.production.render.RenderJobKind.EDITOR_EXPORT)
+                        "go'ay (app-ka ayaa istaagay) · dib uga dhoofi editor-ka"
+                    else "go'ay (app-ka ayaa istaagay) · Isku day wuxuu ka bilaabayaa bilowga"
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -429,7 +433,8 @@ internal fun ExportQueueList(
                 }
                 if (job.isActive) TextButton(onClick = { onCancel(job.jobId) }) { Text("Jooji", color = Color(0xFFE58C8C)) }
                 if (job.status == com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.FAILED ||
-                    job.status == com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.CANCELLED
+                    job.status == com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.CANCELLED ||
+                    job.status == com.cuscus.ffmpeggui.core.production.render.RenderJobStatus.INTERRUPTED
                 ) TextButton(onClick = { onRetry(job.jobId) }) { Text("Isku day", color = Ember) }
             }
         }

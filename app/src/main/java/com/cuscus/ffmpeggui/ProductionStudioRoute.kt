@@ -232,6 +232,9 @@ fun ProductionStudioRoute(
         }
     }
 
+    // A render runs in the background with its progress in a notification (the export queue's
+    // foreground service): notifications are asked for first, as for the editor's exports.
+    val notificationsFirst = com.cuscus.ffmpeggui.export.rememberNotificationsFirst()
     val exportTarget = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
         val options = pendingExportOptions
         pendingExportOptions = null
@@ -298,7 +301,8 @@ fun ProductionStudioRoute(
                 RenderJobStatus.QUEUED -> ProductionExportUiState.Phase.QUEUED
                 RenderJobStatus.RUNNING -> ProductionExportUiState.Phase.RUNNING
                 RenderJobStatus.SUCCEEDED -> ProductionExportUiState.Phase.DONE
-                RenderJobStatus.FAILED -> ProductionExportUiState.Phase.FAILED
+                // Interrupted: shown as not done, with its reason (the issue says to retry).
+                RenderJobStatus.FAILED, RenderJobStatus.INTERRUPTED -> ProductionExportUiState.Phase.FAILED
                 RenderJobStatus.CANCELLED -> ProductionExportUiState.Phase.CANCELLED
             },
             progress = job.progress?.fraction,
@@ -327,7 +331,7 @@ fun ProductionStudioRoute(
             pendingExportOptions = com.cuscus.ffmpeggui.core.fikrado.workspace.WorkspaceSession.exportOptionsOf(active)
             pendingExportProject = null
             submitError = null
-            exportTarget.launch(safeFileName(active.name) + ".mp4")
+            notificationsFirst { exportTarget.launch(safeFileName(active.name) + ".mp4") }
         },
         exportState = exportState,
         onCancelExport = { exportJobId?.let { id -> scope.launch { exports.cancel(RenderJobId(id)) } } },
@@ -348,7 +352,7 @@ fun ProductionStudioRoute(
                 pendingExportOptions = options
                 pendingExportProject = null
                 submitError = null
-                exportTarget.launch(safeFileName(active.name) + ".mp4")
+                notificationsFirst { exportTarget.launch(safeFileName(active.name) + ".mp4") }
             },
             exportState = exportState,
             onCancelExport = { exportJobId?.let { id -> scope.launch { exports.cancel(RenderJobId(id)) } } },
@@ -420,7 +424,7 @@ fun ProductionStudioRoute(
                 pendingExportProject = project
                 submitError = null
                 exportJobId = null
-                exportTarget.launch(safeFileName(project.name) + ".mp4")
+                notificationsFirst { exportTarget.launch(safeFileName(project.name) + ".mp4") }
             },
             onOpenProject = { project -> openProduction(project) },
             onCreateBlank = { createBlank() },

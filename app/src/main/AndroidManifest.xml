@@ -154,6 +154,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync|mediaProcessing" />
 
+        <!-- The export notification's Cancel button (a broadcast: delivered even when the app is in the background). -->
+        <receiver
+            android:name=".export.ExportCancelReceiver"
+            android:exported="false" />
+
         <!-- The same for subtitles being made, subjects cut out and models imported (work.WorkNotifier). -->
         <service
             android:name=".work.WorkService"

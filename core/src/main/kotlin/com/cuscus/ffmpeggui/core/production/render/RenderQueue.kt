@@ -14,7 +14,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class RenderJobStatus {
-    QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED
+    QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED,
+
+    /**
+     * Ended without finishing because the app was stopped (or Android's time limit
+     * for background work was reached) while it ran. Never a success: its output may
+     * be incomplete. A production render can be retried (it starts again from the
+     * beginning); an editor export is exported again from the editor.
+     */
+    INTERRUPTED,
 }
 
 data class RenderJobSnapshot(
@@ -93,8 +101,12 @@ class RenderQueue(
     val jobs: StateFlow<List<RenderJobSnapshot>> = mutableJobs.asStateFlow()
 
     /**
-     * Restores persisted jobs before accepting new work. Jobs interrupted while
-     * RUNNING are re-queued because the previous worker cannot survive process death.
+     * Restores persisted jobs before accepting new work. A job that was RUNNING when
+     * the process died is INTERRUPTED: FFmpeg cannot continue a half-written file, so
+     * it is never resumed or reported as done; production renders can be retried (from
+     * the beginning). Production renders still QUEUED were never started and run again.
+     * Editor exports that were queued or running are INTERRUPTED (their work lived
+     * only in the stopped process).
      */
     suspend fun restore() {
         mutex.withLock {
@@ -105,7 +117,13 @@ class RenderQueue(
                     "Persistent store contains duplicate job ID '${stored.plan.jobId.value}'."
                 }
                 val recoveredSnapshot = if (stored.snapshot.status == RenderJobStatus.RUNNING) {
-                    stored.snapshot.copy(status = RenderJobStatus.QUEUED, progress = null)
+                    stored.snapshot.copy(
+                        status = RenderJobStatus.INTERRUPTED,
+                        issues = listOf(RenderIssue(
+                            INTERRUPTED, "job",
+                            "The app was stopped while this render ran. Its file may be incomplete: retry to render it again from the beginning.",
+                        )),
+                    )
                 } else stored.snapshot
                 mutableJobs.value = mutableJobs.value + recoveredSnapshot
                 known[stored.plan.jobId] = PlanWork(stored.plan)
@@ -121,8 +139,7 @@ class RenderQueue(
                 .forEach { task ->
                     val recovered = if (task.isActive) {
                         task.copy(
-                            status = RenderJobStatus.FAILED,
-                            progress = null,
+                            status = RenderJobStatus.INTERRUPTED,
                             issues = listOf(RenderIssue(INTERRUPTED, "job", "The app stopped before this export finished. Export it again.")),
                         )
                     } else task
@@ -182,7 +199,9 @@ class RenderQueue(
     suspend fun retry(jobId: RenderJobId): RenderJobSnapshot? {
         mutex.withLock {
             val current = mutableJobs.value.firstOrNull { it.jobId == jobId } ?: return null
-            if (current.status != RenderJobStatus.FAILED && current.status != RenderJobStatus.CANCELLED) return null
+            if (current.status != RenderJobStatus.FAILED && current.status != RenderJobStatus.CANCELLED &&
+                current.status != RenderJobStatus.INTERRUPTED
+            ) return null
             val work = known[jobId] ?: return null
             refuseDuplicate(current.dedupeKey)
             val attempt = current.attempt + 1
@@ -236,11 +255,28 @@ class RenderQueue(
                 }
                 RenderJobStatus.SUCCEEDED,
                 RenderJobStatus.FAILED,
-                RenderJobStatus.CANCELLED -> return false
+                RenderJobStatus.CANCELLED,
+                RenderJobStatus.INTERRUPTED -> return false
             }
         }
         worker?.cancel(CancellationException("Render cancelled by request."))
         return true
+    }
+
+    /**
+     * Stops running job [jobId] because it cannot go on (Android's time limit for
+     * background work): INTERRUPTED with [reason], retryable, never a success.
+     * False when it is not running.
+     */
+    suspend fun interrupt(jobId: RenderJobId, reason: String): Boolean {
+        mutex.withLock {
+            val current = mutableJobs.value.firstOrNull { it.jobId == jobId } ?: return false
+            if (current.status != RenderJobStatus.RUNNING) return false
+            workerJobs[jobId]?.cancel(CancellationException(reason))
+            update(jobId) { it.copy(status = RenderJobStatus.INTERRUPTED, issues = listOf(RenderIssue(INTERRUPTED, "job", reason))) }
+            persist(jobId)
+            return true
+        }
     }
 
     suspend fun find(jobId: RenderJobId): RenderJobSnapshot? =
@@ -300,7 +336,7 @@ class RenderQueue(
                         }
                         mutex.withLock {
                             val current = mutableJobs.value.first { it.jobId == work.jobId }
-                            if (current.status == RenderJobStatus.CANCELLED) return@withLock
+                            if (current.status == RenderJobStatus.CANCELLED || current.status == RenderJobStatus.INTERRUPTED) return@withLock
                             val terminal = if (result.isSuccess) {
                                 current.copy(
                                     status = RenderJobStatus.SUCCEEDED,
@@ -327,7 +363,7 @@ class RenderQueue(
                         withContext(NonCancellable) {
                             mutex.withLock {
                                 val current = mutableJobs.value.firstOrNull { it.jobId == work.jobId }
-                                if (current != null && current.status != RenderJobStatus.CANCELLED) {
+                                if (current != null && current.status != RenderJobStatus.CANCELLED && current.status != RenderJobStatus.INTERRUPTED) {
                                     update(work.jobId) { it.copy(status = RenderJobStatus.CANCELLED) }
                                     persist(work.jobId)
                                 }
