@@ -174,10 +174,18 @@ check "Projects list shows the migrated drawing" "screen_has 'Bandhig'"
 check "Projects list shows the 2 projects that could not be migrated" "screen_has 'weli kama furmaan'"
 shot "04-projects"
 P0=$(pid)
-if tap "beach-day.mp4"; then sleep 4; shot "05-open-editor-project"; adb shell input keyevent BACK; sleep 2; fi
+if tap "beach-day.mp4"; then
+  sleep 4; shot "05-open-editor-project"
+  check "the migrated editor project opens in the editor (its file name shown)" "screen_has 'beach-day.mp4'"
+fi
 check "opening a migrated editor project did not crash" "[ -n \"\$(pid)\" ]"
-adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
-tap "Projects"; tap "＋ Cusub"; sleep 2; shot "06-blank-production"
+# Back out of the editor to the Studio shell.
+for i in 1 2 3 4 5; do
+  dump_ui; [ -n "$(find_xy Templates)" ] && break
+  adb shell input keyevent BACK; sleep 1.5
+done
+tap "Projects"; tap "＋ Cusub"; sleep 3; shot "06-blank-production"
+check "a new production opens in the Studio workspaces" "screen_has '‹ Projects'"
 for ws in Scene Video Effects Motion Audio Typography Render; do
   if tap "$ws"; then pass "workspace $ws opens"; shot "07-ws-$ws"; else fail "workspace $ws not found"; fi
 done
