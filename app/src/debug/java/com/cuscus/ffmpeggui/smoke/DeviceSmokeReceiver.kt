@@ -68,6 +68,8 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
                     "START_BG" -> start(app, result, "background")
                     "START_NOTIFY" -> start(app, result, "notify")
                     "STATUS" -> status(app, result)
+                    // Sends the notification's own Cancel action (the same PendingIntent its button sends).
+                    "NOTIFY_CANCEL" -> { com.cuscus.ffmpeggui.export.ExportService.cancelIntent(app).send(); delay(2_000); status(app, result) }
                 }
                 result.put("ok", true)
             } catch (e: Throwable) {

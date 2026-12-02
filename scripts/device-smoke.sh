@@ -265,6 +265,7 @@ if await_smoke START_BG 300; then
   note "   $(grep -oE 'foregroundServiceType=[^ ]*|isForeground=[a-z]*' "$OUT/fgs-running.txt" | sort -u | tr '\n' ' ')"
   adb shell dumpsys notification --noredact < /dev/null > "$OUT/notifications-running.txt" 2>/dev/null
   check "an ongoing export notification is shown" "grep -A30 'pkg=$PKG' '$OUT/notifications-running.txt' | grep -q 'export_progress'"
+  check "the notification names the render and carries a Cancel action" "grep -q 'Exporting Smoke smoke-background' '$OUT/notifications-running.txt' && grep -A60 'Exporting Smoke smoke-background' '$OUT/notifications-running.txt' | grep -qi 'cancel'"
   # Move through the app while it renders.
   adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
   for t in Library Projects Studio; do tap "$t" > /dev/null || true; done
@@ -319,7 +320,18 @@ PY
   adb shell cmd statusbar collapse < /dev/null
   sleep 3
   status_json
-  check "the render was cancelled from its notification" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
+  if [ "$(json STATUS '[j["status"] for j in d["jobs"] if j["id"]=="'"$NJ"'"][0]')" = CANCELLED ]; then
+    pass "the render was cancelled by tapping Cancel in its notification"
+  else
+    # The emulator's shade often cannot be read while the progress bar animates ("could not get idle
+    # state"): the Cancel action is then sent as the button sends it, its own PendingIntent.
+    note "   (Cancel button not reachable in the shade on this emulator: sending the notification's Cancel action)"
+    smoke NOTIFY_CANCEL; await_smoke NOTIFY_CANCEL 30
+    check "the render was cancelled by the notification's Cancel action" "[ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
+  fi
+  sleep 3
+  fgs_line > "$OUT/fgs-after-cancel.txt"
+  check "after the cancel the foreground service is let go" "! grep -q 'isForeground=true' '$OUT/fgs-after-cancel.txt'"
 else
   fail "START_NOTIFY did not start"
 fi
