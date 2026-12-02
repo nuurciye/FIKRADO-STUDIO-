@@ -396,5 +396,7 @@ note "## Evidence (smoke results)"
 for f in PROJECTS QUEUE LONG AFTER; do echo "--- smoke-$f.json"; head -c 6000 "$OUT/smoke-$f.json" 2>/dev/null; echo; done
 echo "--- originals"; cat "$OUT/originals-before.txt"; echo "--- canonical"; cat "$OUT/canonical-1.txt"
 echo "--- fikrado log"; tail -60 "$OUT/logcat-fikrado.txt" 2>/dev/null
+echo "--- export notification while rendering"; grep -B2 -A45 "id=4101" "$OUT/notifications-running.txt" 2>/dev/null | head -70
+for f in START_NOTIFY NOTIFY_CANCEL; do echo "--- smoke-$f.json"; head -c 3000 "$OUT/smoke-$f.json" 2>/dev/null; echo; done
 note "Failed checks: $FAILED"
 exit $([ "$FAILED" = 0 ] && echo 0 || echo 1)
