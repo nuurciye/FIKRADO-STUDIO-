@@ -38,6 +38,9 @@ pid() { adb shell pidof "$PKG" 2>/dev/null | tr -d '\r'; }
 push_app() {
   runas mkdir -p "$(dirname "$2")"
   adb exec-in run-as "$PKG" sh -c "cat > '$2'" < "$1"
+  # exec-in can return before the device has written the last bytes: wait until the size matches.
+  local want; want=$(stat -c %s "$1"); local i=0
+  while [ "$(runas stat -c %s "$2" 2>/dev/null | tr -d '\r')" != "$want" ] && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
 }
 
 # Taps the element whose text or content description is $1 (exact), from a UI dump.
@@ -160,6 +163,7 @@ check "canonical documents unchanged by restarts and a second migration run" "[ 
 note ""
 note "## Navigation, Projects list, workspaces, rotation"
 tap "Skip" && note "- onboarding skipped"
+tap "Start creating" && note "- onboarding finished"
 sleep 2; shot "02-shell"
 for tab in Projects Studio Library Templates Home; do
   if tap "$tab"; then pass "tab $tab opens"; shot "03-tab-$tab"; else fail "tab $tab not found"; fi
