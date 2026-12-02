@@ -28,6 +28,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import com.cuscus.ffmpeggui.core.production.migration.ProjectDocuments
+import com.cuscus.ffmpeggui.core.production.model.LegacyProjectKind
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -74,10 +77,18 @@ data class ProjectCard(
  *
  * Every change runs on one background worker, in order, so a save, a deletion
  * and the clean-up after a project is closed never overlap.
+ *
+ * Since Phase D the project's document is owned by its canonical
+ * ProductionProject ([documents], see ProjectDocuments): it is read from and
+ * saved there. `project.json` is the original: never written again once the
+ * project is migrated, kept untouched for verification and rollback, and still
+ * read and written the old way for a project whose migration failed, so that
+ * every project keeps opening. The folder keeps the media and the thumbnail.
  */
 class ProjectStore(
     context: Context,
     private val settings: () -> AppSettings,
+    private val documents: ProjectDocuments? = null,
 ) {
     private val appContext = context.applicationContext
     private val resolver get() = appContext.contentResolver
@@ -221,6 +232,7 @@ class ProjectStore(
     fun delete(id: String) = enqueue {
         deleted += id
         val project = read(id)
+        forgetDocument(id)
         projectDir(id).deleteRecursively()
         copies.remove(id)
         thumbnailKeys.remove(id)
@@ -232,6 +244,7 @@ class ProjectStore(
     fun deleteAll() = enqueue {
         val ids = root.listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty()
         deleted += ids
+        ids.forEach(::forgetDocument)
         root.deleteRecursively()
         copies.clear()
         thumbnailKeys.clear()
@@ -331,9 +344,30 @@ class ProjectStore(
     }
 
     private fun writeJson(id: String, project: SavedProject) {
+        val text = JsonText.write(ProjectJson.write(project)) + "\n"
+        val owner = documents
+        if (owner == null) {
+            writeOriginal(id, text)
+            return
+        }
+        projectDir(id).mkdirs()
+        // The canonical project takes the save; only a project not migrated yet is written the old way.
+        runBlocking {
+            owner.saveDocument(
+                LegacyProjectKind.EDITOR,
+                id,
+                text,
+                originalExists = { File(projectDir(id), JSON).isFile },
+                writeOriginal = { writeOriginal(id, text) },
+            )
+        }
+    }
+
+    /** The older way: `project.json` replaced atomically. Only for projects that are not canonical. */
+    private fun writeOriginal(id: String, text: String) {
         val dir = projectDir(id).apply { mkdirs() }
         val partial = File(dir, ".$JSON.part")
-        partial.writeText(JsonText.write(ProjectJson.write(project)) + "\n")
+        partial.writeText(text)
         val target = File(dir, JSON)
         if (!partial.renameTo(target)) {
             target.delete()
@@ -346,6 +380,7 @@ class ProjectStore(
             .mapNotNull { dir -> read(dir.name)?.let { dir.name to it } }
             .sortedByDescending { it.second.editedAtMs }
         all.drop(limit.coerceAtLeast(1)).filter { it.first != current }.forEach { (id, project) ->
+            forgetDocument(id)
             projectDir(id).deleteRecursively()
             copies.remove(id)
             thumbnailKeys.remove(id)
@@ -363,6 +398,19 @@ class ProjectStore(
         uris.filter { it in held && it !in stillUsed }.forEach(::release)
     }
 
+    /** The user deleted project [id]: its canonical document goes too, and the journal notes it. */
+    private fun forgetDocument(id: String) {
+        val owner = documents ?: return
+        runBlocking {
+            try {
+                owner.delete(id, LegacyProjectKind.EDITOR)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Could not delete canonical project $id", e)
+            }
+        }
+    }
+
     private fun release(uri: Uri) {
         try {
             resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -375,11 +423,28 @@ class ProjectStore(
     // Reading
     // -----------------------------------------------------------------
 
+    /** The project as its canonical document holds it; else (not migrated) as its original `project.json`. */
     private fun read(id: String): SavedProject? {
+        val canonical = documents?.let { owner ->
+            runBlocking {
+                try {
+                    owner.document(LegacyProjectKind.EDITOR, id)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Canonical project $id unreadable", e)
+                    null
+                }
+            }
+        }
+        if (canonical != null) return parse(id, canonical)
         val file = File(projectDir(id), JSON)
         if (!file.isFile) return null
+        return parse(id, runCatching { file.readText() }.getOrNull() ?: return null)
+    }
+
+    private fun parse(id: String, text: String): SavedProject? {
         return try {
-            (JsonText.parse(file.readText()) as? Json.Obj)?.let(ProjectJson::project)?.takeIf { it.id == id }
+            (JsonText.parse(text) as? Json.Obj)?.let(ProjectJson::project)?.takeIf { it.id == id }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w(TAG, "Unreadable project $id")

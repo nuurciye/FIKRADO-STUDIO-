@@ -1,0 +1,14 @@
+{
+  "kind": "FFmpeg GUI project",
+  "version": 1,
+  "id": "5c6d7e8f-1111-4222-8333-944455556666",
+  "name": "",
+  "format": "MP3",
+  "createdAtMs": 1730000000000,
+  "settings": {
+    "sources": [
+      { "id": "s", "uri": "file:///data/user/0/com.cuscus.ffmpeggui/files/projects/5c6d7e8f-1111-4222-8333-944455556666/media/voice.m4a", "fileName": "voice.m4a" }
+    ],
+    "timeline": { "clips": [ { "id": "c", "sourceId": "s", "startMs": 0, "endMs": 61000 } ] }
+  }
+}

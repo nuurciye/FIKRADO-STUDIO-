@@ -90,7 +90,10 @@ fun appIconBackground(): Color =
 fun appIconTint(): ColorFilter? =
     if (LocalAppSettings.current.monochrome) ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer) else null
 
-/** The glyph of the app's icon (the launcher's 108 dp foreground layer). */
+/**
+ * The glyph of the app's icon (the launcher's 108 dp foreground layer): the FIKRADO
+ * symbol; in the monochrome theme its one-colour mask, which [appIconTint] colours.
+ */
 @Composable
 fun appIconGlyph(): Painter =
-    painterResource(if (appIconIsTeal()) R.drawable.ic_launcher_foreground_teal else R.drawable.ic_launcher_foreground)
+    painterResource(if (LocalAppSettings.current.monochrome) R.drawable.ic_launcher_monochrome else R.drawable.ic_launcher_foreground)

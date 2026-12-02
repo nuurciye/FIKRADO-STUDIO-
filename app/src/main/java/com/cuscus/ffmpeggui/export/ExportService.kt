@@ -14,6 +14,9 @@ import com.cuscus.ffmpeggui.FfmpegGuiApp
  * export's notification as its own (see [AndroidExportNotifier]). The export
  * itself runs in the app; this only holds the foreground. Its type is media
  * processing (transcoding) from Android 15, data sync before.
+ *
+ * Since Phase F it holds the foreground for the whole export queue: editor
+ * exports and production renders alike, for as long as any job is queued or running.
  */
 class ExportService : Service() {
 
@@ -24,6 +27,7 @@ class ExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
+            android.util.Log.i("ExportService", "Cancel from the notification (notifier ${if (notifier == null) "missing" else "found"})")
             notifier?.cancelRequested()
             return START_NOT_STICKY
         }
@@ -60,16 +64,22 @@ class ExportService : Service() {
         stopSelf()
     }
 
-    /** Android 15 ends a media processing service after six hours: the export is stopped. */
+    /**
+     * Android 15 ends a media processing service after six hours (in 24): the running
+     * job is INTERRUPTED (retryable, never shown as done) and the service lets go.
+     */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        notifier?.cancelRequested()
+        notifier?.timedOut()
         stopSelf()
     }
 
-    /** The app was swiped away from the recent apps: the export goes with it. */
+    /**
+     * The app was swiped away from the recent apps (Phase F): the export queue goes on,
+     * shown in this notification, which can cancel it. An export the editor was still
+     * preparing ends with the editor's screen, as before.
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        notifier?.cancelRequested()
-        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     companion object {

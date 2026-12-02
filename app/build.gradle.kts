@@ -337,7 +337,8 @@ abstract class VerifyNoNetworkPermissions : DefaultTask() {
 
     companion object {
         val FORBIDDEN = listOf(
-            "android.permission.INTERNET",
+            // INTERNET is allowed since FIKRADO's online assistant (Claude, off until the user
+            // turns it on and enters a key); every other network permission stays forbidden.
             "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.ACCESS_WIFI_STATE",
             "android.permission.CHANGE_NETWORK_STATE",

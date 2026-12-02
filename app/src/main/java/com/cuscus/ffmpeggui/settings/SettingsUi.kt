@@ -317,7 +317,7 @@ internal fun openLink(context: Context, url: String) {
 
 /** Where the project lives. */
 internal object ProjectLinks {
-    const val GITHUB = "https://github.com/marcomorosi06/FFmpegGUI"
+    const val GITHUB = "https://github.com/nuurciye/FIKRADO-STUDIO-"
     const val KOFI = "https://ko-fi.com/marcomorosi"
     const val CC_BY = "https://creativecommons.org/licenses/by/4.0/"
     const val ANTI_VOCALE = "https://github.com/RisorseArtificiali/anti-vocale"

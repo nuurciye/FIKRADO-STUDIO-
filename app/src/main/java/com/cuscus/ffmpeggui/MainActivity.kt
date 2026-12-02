@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            // The full FIKRADO Studio logo once per cold start, over the first screen.
+            var brandSplash by remember { mutableStateOf(savedInstanceState == null) }
             FFmpegGUITheme(settings = appSettings) {
                 // Vibration off: every haptic of the app does nothing. The setting is read when a
                 // haptic is played, not when the screen was made: a gesture handler or an effect
@@ -259,7 +261,7 @@ class MainActivity : ComponentActivity() {
                     val reclaim = {
                         vm.reclaimProject(onGone = {
                             android.widget.Toast.makeText(this@MainActivity, openFailed, android.widget.Toast.LENGTH_SHORT).show()
-                            navController.popBackStack(Screen.Home.route, inclusive = false)
+                            navController.popBackStack(Screen.ProductionStudio.route, inclusive = false)
                         })
                     }
                     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
@@ -269,6 +271,46 @@ class MainActivity : ComponentActivity() {
                     val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
                     LaunchedEffect(windowFocused) { if (windowFocused) reclaim() }
                     val duplicateName = stringResource(R.string.projects_copy_name, "%s")
+
+                    // Opens a recent editor project (or SVG drawing) in its editor: from the
+                    // studio's Projects page and from the tools page alike.
+                    fun openEditorProject(project: com.cuscus.ffmpeggui.projects.ProjectCard) {
+                        // The one open project of the Studio (see WorkspaceSession): an editor project's document
+                        // stays with its editor, the session records which project is open.
+                        val openKind = if (project.drawing) com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.DRAWING
+                        else com.cuscus.ffmpeggui.core.fikrado.projects.ProjectKind.EDITOR
+                        container.workspaceSession.openEditorProject(openKind, project.id, project.name)
+                        // Its canonical project (Phase D) is attached as soon as it is read, so every
+                        // workspace sees the same data; a project not migrated opens from its original.
+                        blankScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val canonical = runCatching { container.projectDocuments.project(project.id) }.getOrNull()
+                                ?.takeIf { com.cuscus.ffmpeggui.core.fikrado.projects.ProjectCatalog.kindOf(it) == openKind }
+                                ?: return@launch
+                            container.workspaceSession.openEditorProject(openKind, project.id, project.name, canonical = canonical)
+                        }
+                        if (project.drawing) {
+                            svgEditor.openDrawing(project.id)
+                            navController.navigate(Screen.SvgEditor.route)
+                            return
+                        }
+                        vm.openProject(
+                            project.id,
+                            onOpened = {
+                                // As if the format had just been picked: back goes to the formats.
+                                navController.navigate(Screen.FormatPicker.route)
+                                // A custom project is a command: it opens in the studio, not in the editor.
+                                if (vm.selectedFormat.value == com.cuscus.ffmpeggui.core.model.OutputFormat.CUSTOM) {
+                                    navController.navigate(Screen.CustomCommand.route)
+                                } else {
+                                    navController.navigate(Screen.Config.route)
+                                }
+                            },
+                            onFailed = {
+                                android.widget.Toast.makeText(this@MainActivity, openFailed, android.widget.Toast.LENGTH_SHORT).show()
+                                projectStore.refresh()
+                            },
+                        )
+                    }
 
                     // An export shows its progress in a notification: before every export, while
                     // notifications are not allowed, they are asked for first (Android's question, or
@@ -388,7 +430,8 @@ class MainActivity : ComponentActivity() {
                     // The welcome on the very first launch; a file opened from another app goes first.
                     val startRoute = remember {
                         val opening = savedInstanceState == null && openedFile(intent, packageName) != null
-                        if (appSettings.onboarded || opening) Screen.Home.route else Screen.Welcome.route
+                        // FIKRADO Studio opens on its own home (a file opened from another app goes on to the editor).
+                        if (appSettings.onboarded || opening) Screen.ProductionStudio.route else Screen.Welcome.route
                     }
 
                     val studioStore = container.commandStudio
@@ -514,37 +557,9 @@ class MainActivity : ComponentActivity() {
                         com.cuscus.ffmpeggui.erase.LocalMagicErase provides magicErase,
                         com.cuscus.ffmpeggui.command.LocalCommandStudio provides commandStudio,
                     ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = startRoute,
-                    ) {
-                        composable(Screen.Welcome.route) {
-                            val calibration by container.hardwareCalibration.state.collectAsState()
-                            WelcomeScreen(
-                                settings = appSettings,
-                                onChange = settingsRepository::update,
-                                calibration = calibration,
-                                // Not while an export uses FFmpeg and the chip.
-                                canCalibrate = conversionState !is ConversionState.Processing,
-                                onCalibrate = container.hardwareCalibration::start,
-                                onStopCalibration = container.hardwareCalibration::stop,
-                                speechReady = speechModel is SpeechModelStore.State.Ready,
-                                cutoutReady = cutoutModel is SpeechModelStore.State.Ready,
-                                projects = projectCards.orEmpty(),
-                                onDeleteAllProjects = projectStore::deleteAll,
-                                onKeepProjects = projectStore::keepAtMost,
-                                onFinish = { openSmart ->
-                                    settingsRepository.update { it.copy(onboarded = true) }
-                                    // Home becomes the bottom of the stack: back from it leaves the app.
-                                    navController.navigate(Screen.Home.route) {
-                                        popUpTo(navController.graph.id) { inclusive = true }
-                                    }
-                                    if (openSmart) navController.navigate(Screen.settingsCategory(SettingsCategory.SMART))
-                                },
-                            )
-                        }
-
-                        composable(Screen.Home.route) {
+                    // The inherited tools page is no longer a screen of its own: it is the
+                    // "Files & tools" workspace of FIKRADO Studio's Studio section (see FikradoShell).
+                    val toolsPage: @Composable (() -> Unit) -> Unit = { goHome ->
                             // Back home: a file of a project may have gone meanwhile.
                             LaunchedEffect(Unit) { projectStore.refresh() }
                             // The compressor and the AI check open on a file already picked.
@@ -571,30 +586,7 @@ class MainActivity : ComponentActivity() {
                                 showKeepAndroidOpen = appSettings.keepAndroidOpenBanner,
                                 onCloseKeepAndroidOpen = { settingsRepository.update { it.copy(keepAndroidOpenBanner = false) } },
                                 projects = if (appSettings.saveProjects) (projectCards.orEmpty() + drawingCards).sortedByDescending { it.editedAtMs } else emptyList(),
-                                onOpenProject = { project ->
-                                    if (project.drawing) {
-                                        svgEditor.openDrawing(project.id)
-                                        navController.navigate(Screen.SvgEditor.route)
-                                        return@HomeScreen
-                                    }
-                                    vm.openProject(
-                                        project.id,
-                                        onOpened = {
-                                            // As if the format had just been picked: back goes to the formats.
-                                            navController.navigate(Screen.FormatPicker.route)
-                                            // A custom project is a command: it opens in the studio, not in the editor.
-                                            if (vm.selectedFormat.value == com.cuscus.ffmpeggui.core.model.OutputFormat.CUSTOM) {
-                                                navController.navigate(Screen.CustomCommand.route)
-                                            } else {
-                                                navController.navigate(Screen.Config.route)
-                                            }
-                                        },
-                                        onFailed = {
-                                            android.widget.Toast.makeText(this@MainActivity, openFailed, android.widget.Toast.LENGTH_SHORT).show()
-                                            projectStore.refresh()
-                                        },
-                                    )
-                                },
+                                onOpenProject = { project -> openEditorProject(project) },
                                 onDuplicateProject = { project ->
                                     if (project.drawing) {
                                         drawingStore.duplicate(project.id) { duplicateName.replace("%s", it) }
@@ -605,7 +597,7 @@ class MainActivity : ComponentActivity() {
                                 onDeleteProject = { project -> if (project.drawing) drawingStore.delete(project.id) else projectStore.delete(project.id) },
                                 onCompress = { compressPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
                                 onCheckAi = { aiCheckPicker.launch(arrayOf("image/*", "audio/*", "video/*")) },
-                                onOpenProductionStudio = { navController.navigate(Screen.ProductionStudio.route) },
+                                onOpenProductionStudio = goHome,
                                 onEditSvg = { uri ->
                                     svgEditor.open(uri)
                                     navController.navigate(Screen.SvgEditor.route)
@@ -629,6 +621,36 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSaveBlank = { spec -> container.blankPresets.save(spec.copy(name = spec.name.ifBlank { blankDefault.format(spec.width, spec.height) })) },
                                 onDeleteBlank = { spec -> container.blankPresets.delete(spec.name) },
+                            )
+                    }
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = startRoute,
+                    ) {
+                        composable(Screen.Welcome.route) {
+                            val calibration by container.hardwareCalibration.state.collectAsState()
+                            WelcomeScreen(
+                                settings = appSettings,
+                                onChange = settingsRepository::update,
+                                calibration = calibration,
+                                // Not while an export uses FFmpeg and the chip.
+                                canCalibrate = conversionState !is ConversionState.Processing,
+                                onCalibrate = container.hardwareCalibration::start,
+                                onStopCalibration = container.hardwareCalibration::stop,
+                                speechReady = speechModel is SpeechModelStore.State.Ready,
+                                cutoutReady = cutoutModel is SpeechModelStore.State.Ready,
+                                projects = projectCards.orEmpty(),
+                                onDeleteAllProjects = projectStore::deleteAll,
+                                onKeepProjects = projectStore::keepAtMost,
+                                onFinish = { openSmart ->
+                                    settingsRepository.update { it.copy(onboarded = true) }
+                                    // FIKRADO Studio's home becomes the bottom of the stack: back from it leaves the app.
+                                    navController.navigate(Screen.ProductionStudio.route) {
+                                        popUpTo(navController.graph.id) { inclusive = true }
+                                    }
+                                    if (openSmart) navController.navigate(Screen.settingsCategory(SettingsCategory.SMART))
+                                },
                             )
                         }
 
@@ -675,184 +697,56 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable(Screen.ProductionStudio.route) {
-                            var productionProjects by remember {
-                                mutableStateOf(emptyList<com.cuscus.ffmpeggui.core.production.model.ProductionProject>())
-                            }
-                            var editingProject by remember {
-                                mutableStateOf<com.cuscus.ffmpeggui.core.production.model.ProductionProject?>(null)
-                            }
-                            val productionScope = rememberCoroutineScope()
-                            val productionRepository = container.productionProjectRepository
-                            LaunchedEffect(Unit) {
-                                productionProjects = withContext(Dispatchers.IO) { productionRepository.loadAll() }
-                            }
+                            LaunchedEffect(Unit) { projectStore.refresh() }
                             val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                val current = editingProject
-                                if (uri != null && current != null) {
-                                    productionScope.launch {
-                                        try {
-                                            runCatching {
-                                                contentResolver.takePersistableUriPermission(
-                                                    uri,
-                                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                                )
-                                            }
-                                            val mime = contentResolver.getType(uri).orEmpty()
-                                            val displayName = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                                                val column = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                                                if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
-                                            } ?: uri.lastPathSegment ?: "Imported media"
-                                            val kind = when {
-                                                mime.startsWith("video/") -> com.cuscus.ffmpeggui.core.production.model.AssetKind.VIDEO
-                                                mime.startsWith("image/") -> com.cuscus.ffmpeggui.core.production.model.AssetKind.IMAGE
-                                                mime.startsWith("audio/") -> com.cuscus.ffmpeggui.core.production.model.AssetKind.AUDIO
-                                                else -> throw IllegalArgumentException("Choose a video, image or audio file.")
-                                            }
-                                            val duration = if (kind == com.cuscus.ffmpeggui.core.production.model.AssetKind.IMAGE) {
-                                                5000L
-                                            } else {
-                                                withContext(Dispatchers.IO) {
-                                                    val retriever = android.media.MediaMetadataRetriever()
-                                                    try {
-                                                        retriever.setDataSource(this@MainActivity, uri)
-                                                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                                                            ?.takeIf { it > 0L }
-                                                    } finally {
-                                                        retriever.release()
-                                                    }
-                                                } ?: throw IllegalArgumentException("Could not read media duration.")
-                                            }
-                                            val assetId = com.cuscus.ffmpeggui.core.production.model.AssetId(java.util.UUID.randomUUID().toString())
-                                            val layerKind = when (kind) {
-                                                com.cuscus.ffmpeggui.core.production.model.AssetKind.VIDEO -> com.cuscus.ffmpeggui.core.production.model.LayerKind.VIDEO
-                                                com.cuscus.ffmpeggui.core.production.model.AssetKind.IMAGE -> com.cuscus.ffmpeggui.core.production.model.LayerKind.IMAGE
-                                                else -> com.cuscus.ffmpeggui.core.production.model.LayerKind.AUDIO
-                                            }
-                                            val scene = current.scenes.firstOrNull()
-                                            val sceneId = scene?.id ?: com.cuscus.ffmpeggui.core.production.model.SceneId(java.util.UUID.randomUUID().toString())
-                                            // Independent media lanes: video clips append to the video track;
-                                            // audio and image assets start at the scene origin on their own tracks.
-                                            val start = when (layerKind) {
-                                                com.cuscus.ffmpeggui.core.production.model.LayerKind.VIDEO ->
-                                                    scene?.layers?.filter { it.kind == com.cuscus.ffmpeggui.core.production.model.LayerKind.VIDEO }
-                                                        ?.maxOfOrNull { it.startMs + it.durationMs } ?: 0L
-                                                com.cuscus.ffmpeggui.core.production.model.LayerKind.AUDIO,
-                                                com.cuscus.ffmpeggui.core.production.model.LayerKind.IMAGE -> 0L
-                                                else -> scene?.durationMs ?: 0L
-                                            }
-                                            val lane = when (layerKind) {
-                                                com.cuscus.ffmpeggui.core.production.model.LayerKind.AUDIO -> -1
-                                                com.cuscus.ffmpeggui.core.production.model.LayerKind.IMAGE -> 1
-                                                else -> 0
-                                            }
-                                            val asset = com.cuscus.ffmpeggui.core.production.model.ProductionAsset(
-                                                id = assetId, kind = kind, uri = uri.toString(),
-                                                displayName = displayName, mimeType = mime, durationMs = duration,
-                                            )
-                                            val layer = com.cuscus.ffmpeggui.core.production.model.ProductionLayer(
-                                                id = com.cuscus.ffmpeggui.core.production.model.LayerId(java.util.UUID.randomUUID().toString()),
-                                                kind = layerKind, startMs = start, durationMs = duration, assetId = assetId,
-                                                zIndex = lane,
-                                                properties = if (kind == com.cuscus.ffmpeggui.core.production.model.AssetKind.AUDIO) mapOf(
-                                                    com.cuscus.ffmpeggui.core.production.timeline.ProductionSceneTimeline.SOURCE_IN_KEY to "0",
-                                                    com.cuscus.ffmpeggui.core.production.timeline.ProductionSceneTimeline.SOURCE_OUT_KEY to duration.toString(),
-                                                ) else emptyMap(),
-                                            )
-                                            val updatedScene = if (scene == null) {
-                                                com.cuscus.ffmpeggui.core.production.model.ProductionScene(
-                                                    id = sceneId, name = "Scene 1", durationMs = duration, layers = listOf(layer),
-                                                )
-                                            } else scene.copy(
-                                                durationMs = maxOf(scene.durationMs, start + duration),
-                                                layers = scene.layers + layer,
-                                            )
-                                            val updated = current.copy(
-                                                assets = current.assets + asset,
-                                                scenes = if (scene == null) listOf(updatedScene) else current.scenes.map {
-                                                    if (it.id == sceneId) updatedScene else it
-                                                },
-                                                metadata = current.metadata.copy(modifiedAtEpochMs = System.currentTimeMillis()),
-                                            )
-                                            withContext(Dispatchers.IO) { productionRepository.save(updated) }
-                                            editingProject = updated
-                                            productionProjects = withContext(Dispatchers.IO) { productionRepository.loadAll() }
-                                        } catch (failure: Exception) {
-                                            android.widget.Toast.makeText(
-                                                this@MainActivity,
-                                                failure.message ?: "Could not import media",
-                                                android.widget.Toast.LENGTH_LONG,
-                                            ).show()
-                                        }
-                                    }
+                                if (uri != null) {
+                                    vm.setInputUri(uri)
+                                    navController.navigate(Screen.FormatPicker.route)
                                 }
                             }
-                            val activeProject = editingProject
-                            if (activeProject != null) {
-                                ProductionSceneEditorScreen(
-                                    project = activeProject,
-                                    onProjectChanged = { updated ->
-                                        editingProject = updated
-                                        productionScope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) { productionRepository.save(updated) }
-                                                productionProjects = withContext(Dispatchers.IO) { productionRepository.loadAll() }
-                                            } catch (failure: Exception) {
-                                                android.widget.Toast.makeText(
-                                                    this@MainActivity,
-                                                    failure.message ?: "Could not save clip edits",
-                                                    android.widget.Toast.LENGTH_LONG,
-                                                ).show()
-                                            }
-                                        }
-                                    },
-                                    onAddMedia = { mediaPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
-                                    onBack = {
-                                        editingProject = null
-                                        productionScope.launch {
-                                            productionProjects = withContext(Dispatchers.IO) { productionRepository.loadAll() }
-                                        }
-                                    },
-                                )
-                            } else {
-                                ProductionStudioScreen(
-                                    projects = productionProjects,
-                                    onCreate = { name, profile ->
-                                        productionScope.launch {
-                                            val now = System.currentTimeMillis()
-                                            val project = com.cuscus.ffmpeggui.core.production.model.ProductionProject(
-                                                id = com.cuscus.ffmpeggui.core.production.model.ProjectId(java.util.UUID.randomUUID().toString()),
-                                                name = name, profile = profile,
-                                                settings = com.cuscus.ffmpeggui.core.production.model.ProductionSettings(
-                                                    width = 1080, height = 1920, frameRateNumerator = 30, frameRateDenominator = 1,
-                                                ),
-                                                scenes = emptyList(), assets = emptyList(),
-                                                metadata = com.cuscus.ffmpeggui.core.production.model.ProjectMetadata(
-                                                    createdAtEpochMs = now, modifiedAtEpochMs = now,
-                                                ),
-                                            )
-                                            try {
-                                                withContext(Dispatchers.IO) { productionRepository.save(project) }
-                                                productionProjects = withContext(Dispatchers.IO) { productionRepository.loadAll() }
-                                                android.widget.Toast.makeText(this@MainActivity, "Production project saved", android.widget.Toast.LENGTH_SHORT).show()
-                                            } catch (failure: Exception) {
-                                                android.widget.Toast.makeText(this@MainActivity, failure.message ?: "Could not save production project", android.widget.Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    onOpen = { project -> editingProject = project },
-                                    onDelete = { project ->
-                                        productionScope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) { productionRepository.delete(project.id) }
-                                                productionProjects = withContext(Dispatchers.IO) { productionRepository.loadAll() }
-                                            } catch (failure: Exception) {
-                                                android.widget.Toast.makeText(this@MainActivity, failure.message ?: "Could not delete production project", android.widget.Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    onBack = { navController.popBackStack() },
-                                )
+                            val svgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    svgEditor.open(uri)
+                                    navController.navigate(Screen.SvgEditor.route)
+                                }
                             }
+                            val compressPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    vm.setInputUri(uri)
+                                    navController.navigate(Screen.Compress.route)
+                                }
+                            }
+                            val aiCheckPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                if (uri != null) {
+                                    aiCheckUri = uri
+                                    navController.navigate(Screen.AiCheck.route)
+                                }
+                            }
+                            ProductionStudioRoute(
+                                container = container,
+                                toolsPage = toolsPage,
+                                links = com.cuscus.ffmpeggui.fikrado.StudioLinks(
+                                    editorProjects = if (appSettings.saveProjects) (projectCards.orEmpty() + drawingCards).sortedByDescending { it.editedAtMs } else emptyList(),
+                                    openEditorProject = { project -> openEditorProject(project) },
+                                    duplicateEditorProject = { project ->
+                                        if (project.drawing) drawingStore.duplicate(project.id) { duplicateName.replace("%s", it) }
+                                        else projectStore.duplicate(project.id) { duplicateName.replace("%s", it) }
+                                    },
+                                    deleteEditorProject = { project -> if (project.drawing) drawingStore.delete(project.id) else projectStore.delete(project.id) },
+                                    openMediaFile = { mediaPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                                    newDrawing = {
+                                        svgEditor.blank(1080, 1080, null, svgBlankName)
+                                        navController.navigate(Screen.SvgEditor.route)
+                                    },
+                                    editDrawingFile = { svgPicker.launch(arrayOf("image/svg+xml", "*/*")) },
+                                    compress = { compressPicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                                    aiCheck = { aiCheckPicker.launch(arrayOf("image/*", "audio/*", "video/*")) },
+                                    settings = { navController.navigate(Screen.Settings.route) },
+                                    smartSettings = { navController.navigate(Screen.settingsCategory(SettingsCategory.SMART)) },
+                                    about = { navController.navigate(Screen.About.route) },
+                                ),
+                                onBack = { if (!navController.popBackStack()) finish() },
+                            )
                         }
 
                         composable(Screen.FormatPicker.route) {
@@ -1443,7 +1337,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNewConversion = {
                                     vm.resetConversionState()
-                                    navController.popBackStack(Screen.Home.route, false)
+                                    navController.popBackStack(Screen.ProductionStudio.route, false)
                                 },
                                 onBackToEditor = {
                                     vm.resetConversionState()
@@ -1665,6 +1559,7 @@ class MainActivity : ComponentActivity() {
                 }
                 }
             }
+            if (brandSplash) com.cuscus.ffmpeggui.ui.FikradoBrandSplash(onDone = { brandSplash = false })
         }
     }
 }

@@ -165,7 +165,8 @@ import java.util.UUID
  * change, so editing can go on later from the home screen (see [openProject]).
  */
 class ConversionViewModel(
-    private val engine: ConversionEngine,
+    /** FIKRADO Engine: every export of the editor runs through it. */
+    private val engine: com.cuscus.ffmpeggui.core.fikrado.engine.FikradoEngine,
     private val commandBuilder: CommandBuilder,
     private val mediaProbe: MediaProbe,
     private val textReader: TextSourceReader,
@@ -3220,9 +3221,11 @@ class ConversionViewModel(
             mode = if (format.isTextArt) com.cuscus.ffmpeggui.core.engine.CommandMode.Generated else settings.commandMode(format),
         )
         val outcome = try {
-            engine.run(job) { event ->
+            // One export queue for the whole app: this export waits there behind any
+            // production render, and the same project and format is never exported twice at once.
+            engine.convert(job, label = inputName, dedupeKey = "editor:${project ?: inputName}:${format.name}") { event ->
                 // Late callbacks from a cancelled run must not overwrite newer state.
-                if (self?.isActive == false) return@run
+                if (self?.isActive == false) return@convert
                 when (event) {
                     is ConversionEvent.StageChanged -> {
                         publishLog(logs, messages.statusLine(event.stage), progress = null, stage = event.stage)
@@ -4396,7 +4399,7 @@ class ConversionViewModel(
                 // Every request made from the settings finds what models changed in its pictures.
                 AiEditLookup.of = container.aiMarks::of
                 ConversionViewModel(
-                    engine = container.conversionEngine,
+                    engine = container.fikradoEngine,
                     commandBuilder = container.commandBuilder,
                     mediaProbe = container.mediaProbe,
                     textReader = container.textReader,

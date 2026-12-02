@@ -167,29 +167,20 @@ fun AboutScreen(versionName: String, onBack: () -> Unit, life: FfmpegLife? = nul
             // No title: the logo and the name below say where this is.
             SettingsHeader(title = null, onBack = onBack)
 
-            // The logo and the name, on a stage of big shapes turning behind them.
+            // The FIKRADO Studio logo, on a stage of big shapes turning behind it.
             val scheme = MaterialTheme.colorScheme
             ExpressiveStage(
                 stage = Stage(scheme.primaryContainer, scheme.tertiaryContainer, listOf(scheme.primary, scheme.tertiary, scheme.secondary)),
                 minHeight = 0.dp,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp)) {
-                    ShapeShiftingLogo(size = 168.dp)
-                    Spacer(modifier = Modifier.height(20.dp))
-                    val density = LocalDensity.current
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = stringResource(R.string.home_title_ffmpeg),
-                            style = TextStyle(fontFamily = DisplayFamily, fontWeight = FontWeight(760), fontSize = with(density) { 36.dp.toSp() }),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.home_title_gui),
-                            style = TextStyle(fontFamily = DisplayFamily, fontWeight = FontWeight(1000), fontSize = with(density) { 36.dp.toSp() }),
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
+                    // The official FIKRADO Studio logo, as delivered: scaled only, never redrawn.
+                    Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.fikrado_logo_full),
+                        contentDescription = stringResource(R.string.app_name),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.size(240.dp),
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = stringResource(R.string.about_version, versionName),

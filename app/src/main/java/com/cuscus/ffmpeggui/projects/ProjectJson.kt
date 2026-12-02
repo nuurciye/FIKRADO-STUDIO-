@@ -40,11 +40,12 @@ data class SavedProject(
  */
 object ProjectJson {
 
+    /** The file's format marker, checked when it is read: kept as it is so every saved project still opens. */
     const val KIND = "FFmpeg GUI project"
     const val VERSION = 1
     private const val ABOUT =
-        "Kept only on this phone, in FFmpeg GUI's private storage, so that editing can go on later. " +
-            "It never leaves the device: the app has no internet access. " +
+        "Kept only on this phone, in FIKRADO Studio's private storage, so that editing can go on later. " +
+            "It never leaves the device. " +
             "Settings > Recent projects shows it and deletes it."
 
     fun write(project: SavedProject): Json.Obj = jsonObject {

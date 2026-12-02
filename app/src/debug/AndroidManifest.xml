@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug builds only: a device smoke harness driven over adb by scripts/device-smoke.sh
+    (CI emulator job). It exercises the real app objects (project documents, migration,
+    the one export queue, FFmpeg) and writes its findings to files/smoke/. Never in release.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".smoke.DeviceSmokeReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

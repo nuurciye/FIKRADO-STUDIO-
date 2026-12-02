@@ -1,3 +1,13 @@
+FIKRADO Studio - licences and notices
+=====================================
+
+FIKRADO Studio is built on FFmpeg GUI by Marco Morosi (below). Its own
+additions (the FIKRADO production studio, planner and brand kit) are under
+the same licence (EUPL-1.2; the APK as a whole GPL-3.0). The FIKRADO brand
+fonts are Fraunces and Inter, SIL Open Font License 1.1:
+fikrado-fonts/Fraunces-OFL.txt, fikrado-fonts/Inter-OFL.txt
+
+
 FFmpeg GUI - licences and notices
 =================================
 

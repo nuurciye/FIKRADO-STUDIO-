@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_background">@android:color/system_neutral2_900</color>
-    <color name="splash_accent">@android:color/system_accent1_200</color>
-    <color name="splash_icon_bg">@android:color/system_accent1_700</color>
+    <color name="splash_background">#10172B</color>
+    <color name="splash_accent">#FF7A18</color>
+    <color name="splash_icon_bg">#10172B</color>
 </resources>

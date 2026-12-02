@@ -1,6 +1,6 @@
 # Features
 
-Everything FFmpeg GUI does, in detail. The [README](../README.md) has the short version.
+Everything FIKRADO Studio can do, in detail (most of it comes from FFmpeg GUI, its open-source base). The [README](../README.md) has the short version.
 
 ## Video
 - A timeline of clips from one or more files: split, trim by dragging, reorder, duplicate, freeze frames, pictures as clips with Ken Burns motion

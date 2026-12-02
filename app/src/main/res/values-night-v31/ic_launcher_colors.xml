@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher icon colors: wallpaper based dynamic colors (API 31+), dark mode. -->
+<!-- FIKRADO Studio launcher icon: Ink Navy behind the official symbol, in light and dark. -->
 <resources>
-    <color name="icon_bg">@android:color/system_accent1_800</color>
-    <color name="icon_body">@android:color/system_accent1_100</color>
-    <color name="icon_tip">@android:color/system_accent1_300</color>
+    <color name="icon_bg">#10172B</color>
+    <color name="icon_body">#F5EBDD</color>
+    <color name="icon_tip">#FF7A18</color>
 </resources>

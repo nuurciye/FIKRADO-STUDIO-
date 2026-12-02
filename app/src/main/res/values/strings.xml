@@ -5,7 +5,7 @@
     technical names that stay the same in every language.
 -->
 <resources>
-    <string name="app_name" translatable="false">FFmpeg GUI</string>
+    <string name="app_name" translatable="false">FIKRADO Studio</string>
 
     <!-- Common actions -->
     <string name="action_cancel">Cancel</string>
@@ -29,8 +29,8 @@
     <string name="value_time_of_total" translatable="false">%1$s / %2$s</string>
 
     <!-- Home screen -->
-    <string name="home_title_ffmpeg" translatable="false">FFmpeg</string>
-    <string name="home_title_gui" translatable="false">GUI</string>
+    <string name="home_title_ffmpeg" translatable="false">FIKRADO</string>
+    <string name="home_title_gui" translatable="false">Studio</string>
     <string name="home_open_file">Open a file</string>
     <string name="home_open_file_hint">Video, audio or a picture, in any format</string>
     <string name="home_tagline">Convert, cut and edit video, sound and pictures on your phone. Nothing leaves it.</string>
@@ -47,7 +47,7 @@
     <string name="format_category_animation_hint">Loops, without sound</string>
     <string name="format_category_audio_hint">Sound only</string>
     <string name="format_category_image_hint">One frame or picture</string>
-    <string name="format_category_custom_hint">Any FFmpeg command</string>
+    <string name="format_category_custom_hint">Command Studio (advanced)</string>
     <plurals name="format_category_count">
         <item quantity="one">%d format</item>
         <item quantity="other">%d formats</item>
@@ -128,7 +128,7 @@
     <!-- Conversion status and errors -->
     <string name="status_preparing">Preparing files\u2026</string>
     <string name="status_analyzing">Analyzing stabilization (pass 1/2)\u2026</string>
-    <string name="status_encoding">Starting FFmpeg\u2026</string>
+    <string name="status_encoding">Starting FIKRADO Engine\u2026</string>
     <string name="status_packing">Packing the files into a zip\u2026</string>
     <string name="status_marking">Marking the sound as made with AI (EU AI Act)\u2026</string>
     <string name="error_source_unreadable">Cannot read file: %1$s</string>
@@ -138,6 +138,8 @@
     <string name="error_storage_full">The phone\'s storage is full: the export stopped and its unfinished file was deleted. Free some space, or export smaller or at a lower quality.</string>
     <string name="error_ai_marks_no_place">This project has a voice or pictures made by an AI model, and the EU AI Act (Regulation (EU) 2024/1689, Article 50(2)) asks that such a file says so in a way programs can read. A .%1$s file has no place for that, so it was not saved: choose another format (MP4, MKV, MP3, PNG or JPG, for example).</string>
     <string name="error_ai_marks_failed">The file was made, but the marks saying it holds what an AI model made (EU AI Act, Article 50(2)) could not be written into it, so it was not saved. Try again, or choose another format.</string>
+    <string name="error_already_exporting">This export is already in the export queue.</string>
+    <string name="error_queue_failed">The export queue stopped this export: %1$s</string>
     <string name="error_manual_empty">The command is empty</string>
     <string name="error_manual_without_output">The command has no output file (e.g. output.mp4)</string>
 
@@ -264,10 +266,10 @@
     <string name="details_softer">Softer</string>
     <string name="details_sharper">Sharper</string>
     <string name="details_blur_value">%1$s px</string>
-    <string name="details_sharpness_hint">Above zero the edges stand out (FFmpeg\'s unsharp); below zero the picture softens, as a slight soft focus.</string>
-    <string name="details_blur_hint">The whole picture blurred, as through frosted glass (FFmpeg\'s gblur), measured in pixels of the footage.</string>
+    <string name="details_sharpness_hint">Above zero the edges stand out; below zero the picture softens, as a slight soft focus.</string>
+    <string name="details_blur_hint">The whole picture blurred, as through frosted glass, measured in pixels of the footage.</string>
     <string name="details_vignette_hint">The corners darker, the middle untouched, as an old lens does: it draws the eye to the middle.</string>
-    <string name="details_grain_hint">A film\'s grain, drawn anew on every frame (FFmpeg\'s noise): it can hide banding and give footage some texture.</string>
+    <string name="details_grain_hint">A film\'s grain, drawn anew on every frame: it can hide banding and give footage some texture.</string>
     <string name="details_scope_clip">This clip only. The whole video can have its own as well, in its tools.</string>
     <string name="details_scope_whole">The whole video, every clip and what lies on them. A clip can have its own as well.</string>
     <string name="details_with_whole">The whole video has one too (%1$s): the export runs both, the clip\'s first.</string>
@@ -300,7 +302,7 @@
     <string name="stabilize_expect_time">The export takes two passes: one studies how the camera moved, the other evens it out. It takes longer.</string>
     <string name="stabilize_expect_crop">The picture is zoomed in a little so that no border shows where it was moved back.</string>
     <string name="stabilize_unavailable">Not with the streams copied or frames extracted: nothing is re-encoded to steady it.</string>
-    <string name="stabilize_hint">The whole video, after each clip\'s own effects, with FFmpeg\'s vid.stab.</string>
+    <string name="stabilize_hint">The whole video, after each clip\'s own effects, steadied in two passes.</string>
     <string name="stabilize_badge">Steadied in the export</string>
     <string name="stabilize_badge_open">Open Stabilize</string>
     <string name="tool_audio_denoise">Noise</string>
@@ -311,7 +313,7 @@
     <string name="audio_denoise_with_whole">The whole video has one too (%1$d%%): the export runs both, the clip\'s first.</string>
     <string name="audio_denoise_with_clip">The clip under the playhead has one of its own too (%1$d%%): the export runs both, the clip\'s first.</string>
     <string name="audio_denoise_listen_title">Hear the difference</string>
-    <string name="audio_denoise_listen_hint">A few seconds from the playhead, made by FFmpeg as it is and denoised.</string>
+    <string name="audio_denoise_listen_hint">A few seconds from the playhead, made as it is and denoised.</string>
     <string name="audio_denoise_listen_working">Making the comparison\u2026</string>
     <string name="audio_denoise_listen_failed">The comparison could not be made.</string>
     <string name="audio_denoise_listen_silent">There is nothing to hear there.</string>
@@ -340,7 +342,7 @@
     <string name="denoise_hint_whole">The whole video, once its clips are joined and sized. The comparison runs it on the clip\'s own pixels: close to the export, not always exact. A clip that needs more can have its own: select it.</string>
     <string name="denoise_with_whole">The whole video has a denoise too (%1$s): the comparison runs both, as the export does.</string>
     <string name="denoise_with_clip">This clip has a denoise of its own too (%1$s): the comparison runs both, as the export does.</string>
-    <string name="denoise_compare_hint">The preview does not show the denoise, as it also works over time, from frame to frame. The comparison is made by FFmpeg with the very filter of the export, at the footage\'s own pixels. Stop the playhead elsewhere to compare another frame.</string>
+    <string name="denoise_compare_hint">The preview does not show the denoise, as it also works over time, from frame to frame. The comparison is made by FIKRADO Engine with the very filter of the export, at the footage\'s own pixels. Stop the playhead elsewhere to compare another frame.</string>
 
     <!-- Editor: text -->
     <string name="text_content">Text content</string>
@@ -569,6 +571,7 @@
     <string name="resolution_480p" translatable="false">480p</string>
     <string name="resolution_720p" translatable="false">720p</string>
     <string name="resolution_1080p" translatable="false">1080p</string>
+    <string name="resolution_1920p" translatable="false">1920p</string>
     <string name="resolution_original">Original</string>
     <string name="framerate_10" translatable="false">10</string>
     <string name="framerate_15" translatable="false">15</string>
@@ -720,6 +723,8 @@
     <string name="export_stage_marking">Marking the AI voice</string>
     <string name="export_eta_minutes">about %1$d min left</string>
     <string name="export_eta_seconds">%1$d s left</string>
+    <string name="export_queue_more">%1$s · %2$d more in the queue</string>
+    <string name="export_queue_waiting">%1$d export(s) waiting in the queue</string>
     <string name="export_action_cancel">Cancel</string>
     <string name="export_done_title">Export finished</string>
     <string name="export_done_text">%1$s is ready</string>
@@ -849,7 +854,7 @@
     <string name="ai_check_mark_install">Install the AI marks</string>
     <string name="ai_check_pill_ai">AI</string>
     <string name="ai_check_pill_none">None</string>
-    <string name="ai_check_limits">The check runs on your phone and sends nothing. It reads only the marks FFmpeg GUI writes, as the EU AI Act asks: IPTC metadata, the TrustMark watermark in pictures and the AudioSeal watermark in voices (the first 10 minutes of a sound). Other apps may mark files in other ways, or not at all, and a mark can be removed.</string>
+    <string name="ai_check_limits">The check runs on your phone and sends nothing. It reads only the marks FIKRADO Studio writes, as the EU AI Act asks: IPTC metadata, the TrustMark watermark in pictures and the AudioSeal watermark in voices (the first 10 minutes of a sound). Other apps may mark files in other ways, or not at all, and a mark can be removed.</string>
     <string name="ai_check_another">Check another file</string>
     <string name="compress_title">Compress</string>
     <string name="compress_pick">Pick a file</string>
@@ -1228,7 +1233,7 @@
     <string name="image_export_quality">Quality</string>
     <string name="image_quality_hint">Higher keeps more detail and makes a bigger file.</string>
     <string name="image_lossless">Every pixel is kept: this format loses nothing.</string>
-    <string name="image_webp_note">WEBP is written by Android from the picture FFmpeg makes: the FFmpeg in the app has no WEBP encoder. At 100% it is lossless.</string>
+    <string name="image_webp_note">WEBP is written by Android from the picture FIKRADO Engine makes: the engine has no WEBP encoder of its own. At 100% it is lossless.</string>
     <!-- GIF -->
     <string name="tool_gif" translatable="false">GIF</string>
     <string name="gif_width">Width</string>
@@ -1499,9 +1504,9 @@
     <string name="settings_notification_system_summary">Sound, lock screen and more, in Android\'s settings.</string>
     <string name="settings_about">About</string>
     <string name="settings_github">Source code</string>
-    <string name="settings_github_summary">github.com/marcomorosi06/FFmpegGUI</string>
-    <string name="settings_kofi">Support the project</string>
-    <string name="settings_kofi_summary">Buy me a coffee on Ko-fi</string>
+    <string name="settings_github_summary">github.com/nuurciye/FIKRADO-STUDIO-</string>
+    <string name="settings_kofi">Support FFmpeg GUI\'s author</string>
+    <string name="settings_kofi_summary">Marco Morosi, who made the open-source base of FIKRADO Studio (Ko-fi)</string>
     <string name="settings_reset">Reset settings</string>
     <string name="settings_reset_summary">Back to how the app came</string>
     <string name="settings_reset_title">Reset every setting?</string>
@@ -1512,7 +1517,7 @@
     <!-- About -->
     <string name="about_version">Version %1$s</string>
     <string name="about_motto">Why would a video editing app need internet permission?</string>
-    <string name="about_motto_text">It doesn\'t. FFmpeg GUI cuts, converts and saves everything on your phone, and nothing you open ever leaves it.</string>
+    <string name="about_motto_text">It doesn\'t. FIKRADO Studio cuts, converts and saves everything on your phone, and your media never leaves it.</string>
     <string name="about_project">The project</string>
     <string name="about_author">Made by Marco Morosi</string>
     <string name="about_author_summary">No ads, no trackers, no account.</string>
@@ -1531,7 +1536,7 @@
     <string name="about_fact_free">Free, no ads</string>
     <string name="about_button_source">Source</string>
     <string name="about_button_coffee">Buy a coffee</string>
-    <string name="about_licence_app">FFmpeg GUI</string>
+    <string name="about_licence_app">FIKRADO Studio, built on FFmpeg GUI by Marco Morosi</string>
     <string name="about_licence_app_summary">Source code: EUPL 1.2. The app as a whole (the APK): GNU GPL 3.0</string>
     <string name="about_licence_as_is">Provided as is, without any warranty</string>
     <!-- The invisible AI marks (EU AI Act, Article 50(2)): see marking/ and settings/MarksSettings.kt. -->
@@ -1586,7 +1591,7 @@
     <string name="about_licence_all">All licences</string>
     <string name="about_licence_all_summary">Every licence and notice of the app and of what it contains, readable here</string>
     <string name="about_licence_files">Files</string>
-    <string name="about_licence_sherpa_summary">Apache License 2.0, with eSpeak NG (GNU GPL 3.0); repacked by FFmpeg GUI, see its notice</string>
+    <string name="about_licence_sherpa_summary">Apache License 2.0, with eSpeak NG (GNU GPL 3.0); repacked by the FFmpeg GUI project, see its notice</string>
     <string name="about_licence_piper">Piper voices (the dubbing voices you import)</string>
     <string name="about_licence_piper_summary">Piper: MIT License; each voice under the licence of its model card</string>
     <string name="about_licence_migan">MI-GAN, by Picsart AI Research (the fast magic eraser model, downloaded by you)</string>
@@ -1733,7 +1738,7 @@
         <item quantity="one">The only way there is gave a damaged video: the processor encodes.</item>
         <item quantity="other">None of the %1$d ways gave a correct video: the processor encodes.</item>
     </plurals>
-    <string name="calibration_no_chip">This phone has no video chip FFmpeg can use: the processor encodes.</string>
+    <string name="calibration_no_chip">This phone has no video chip FIKRADO Engine can use: the processor encodes.</string>
     <string name="calibration_start">Start the test</string>
     <string name="calibration_again">Test again</string>
     <string name="calibration_stop">Stop the test</string>
@@ -1908,19 +1913,19 @@
     <string name="about_licence_parakeet">Parakeet TDT 0.6B v3, by NVIDIA (the speech model, downloaded by you; its token list comes with the app)</string>
     <string name="about_licence_cc_by">Creative Commons Attribution 4.0</string>
     <string name="about_licence_opus_mt">Opus-MT, by the University of Helsinki (the translation models, downloaded by you), as converted to ONNX by Xenova</string>
-    <string name="about_licence_spleeter">Spleeter 5 stems, by Deezer (the model that splits the music into its instruments, downloaded by you), converted to ONNX by FFmpeg GUI</string>
-    <string name="about_licence_edgetam">EdgeTAM, by Meta (the model that corrects cut-outs and lifts subjects, downloaded by you), converted to ONNX by FFmpeg GUI</string>
+    <string name="about_licence_spleeter">Spleeter 5 stems, by Deezer (the model that splits the music into its instruments, downloaded by you), converted to ONNX by the FFmpeg GUI project</string>
+    <string name="about_licence_edgetam">EdgeTAM, by Meta (the model that corrects cut-outs and lifts subjects, downloaded by you), converted to ONNX by the FFmpeg GUI project</string>
     <string name="about_licence_ours_apache">Apache License 2.0, with the notice of the changes</string>
-    <string name="about_licence_birefnet">BiRefNet-lite, by Zheng Peng et al. (the finest cut-out model, downloaded by you), converted to ONNX by FFmpeg GUI</string>
+    <string name="about_licence_birefnet">BiRefNet-lite, by Zheng Peng et al. (the finest cut-out model, downloaded by you), converted to ONNX by the FFmpeg GUI project</string>
     <string name="about_licence_ours_mit">MIT License, with the notice of the conversion</string>
-    <string name="about_licence_ai_marks">The AI marks (downloaded by you): AudioSeal converted to ONNX by FFmpeg GUI, TrustMark as Adobe publishes it</string>
+    <string name="about_licence_ai_marks">The AI marks (downloaded by you): AudioSeal converted to ONNX by the FFmpeg GUI project, TrustMark as Adobe publishes it</string>
     <string name="about_licence_ai_marks_summary">MIT Licenses, with the notice of what was converted and what is unchanged</string>
     <string name="about_licence_audioseal">AudioSeal, by Meta (marks voices made with AI)</string>
     <string name="about_licence_trustmark">TrustMark, by Adobe (marks pictures changed with AI). T. Bui, S. Agarwal, J. Collomosse, ICCV 2025</string>
     <string name="about_licence_models_record">Record of the AI models</string>
     <string name="about_licence_models_record_summary">Every model the app can use: its licence, where it comes from, its SHA-256 and what it was trained on</string>
-    <string name="about_licence_effects">The video effects, drawn by FFmpeg GUI\'s own script (scripts/generate-effects.py)</string>
-    <string name="about_licence_effects_summary">Part of FFmpeg GUI, under its licence</string>
+    <string name="about_licence_effects">The video effects, drawn by the FFmpeg GUI project\'s own script (scripts/generate-effects.py)</string>
+    <string name="about_licence_effects_summary">Part of FFmpeg GUI by Marco Morosi, under its licence (EUPL 1.2)</string>
     <string name="about_licence_splash">The splash screen, from WiFi Audio Streaming for Android</string>
     <string name="about_licence_splash_summary">By the same author, under the same licence (EUPL 1.2, github.com/marcomorosi06/WiFiAudioStreaming-Android)</string>
     <string name="about_licence_spectrum">The audio editor\'s spectrum, from WiFi Audio Streaming for desktop</string>
@@ -1936,7 +1941,7 @@
     <string name="framing_keyed_hint">This clip has keyframes: these are its values at the playhead, and a change goes into the keyframe there.</string>
     <string name="keyframe_add">Add a keyframe here</string>
     <string name="keyframe_remove">Remove the keyframe here</string>
-    <string name="smart_privacy_note">The model is downloaded with your browser and imported here: FFmpeg GUI has no internet access, as its privacy by design requires.</string>
+    <string name="smart_privacy_note">The model is downloaded with your browser and imported here: FIKRADO Studio never downloads anything itself. Its only use of the internet is the optional Claude assistant, which you turn on yourself.</string>
     <string name="settings_smart_summary_both">Subtitles from speech and subject cut-out are ready</string>
     <string name="settings_smart_summary_cutout">Subject cut-out is ready</string>
     <string name="smart_section_speech">Subtitles from speech</string>
@@ -1963,8 +1968,8 @@
     <string name="work_action_stop">Stop</string>
     <string name="work_part">Part %1$d of %2$d</string>
     <string name="work_file">File %1$d of %2$d</string>
-    <string name="work_open_to_see">Open FFmpeg GUI to see it.</string>
-    <string name="work_open_to_see_why">Open FFmpeg GUI to see why.</string>
+    <string name="work_open_to_see">Open FIKRADO Studio to see it.</string>
+    <string name="work_open_to_see_why">Open FIKRADO Studio to see why.</string>
     <string name="work_speech_title">Listening to %1$s</string>
     <string name="work_speech_extracting">Taking the sound out</string>
     <string name="work_speech_extracting_voice">Taking the voice set apart</string>
@@ -2000,8 +2005,8 @@
     <string name="refine_problem_not_model">Those files are not the correcting model. Pick the downloaded files together: %1$s.</string>
     <string name="refine_delete_title">Delete the correcting model?</string>
     <string name="refine_delete_text">%1$s are freed. Cut-outs already corrected stay so in your projects; to correct new ones, import the model again.</string>
-    <string name="refine_model_summary">By %1$s: a Segment Anything 2 made for phones, which finds what a stroke or a tap points at. Converted to ONNX by FFmpeg GUI. Licence: %2$s.</string>
-    <string name="refine_step_download_text">%1$d files, about %2$s in all, from FFmpeg GUI\'s own releases on GitHub: Meta\'s model, converted to ONNX by this project, with its licence and the notice of the changes. Each link opens in your browser.</string>
+    <string name="refine_model_summary">By %1$s: a Segment Anything 2 made for phones, which finds what a stroke or a tap points at. Converted to ONNX by the FFmpeg GUI project. Licence: %2$s.</string>
+    <string name="refine_step_download_text">%1$d files, about %2$s in all, from the FFmpeg GUI project\'s releases on GitHub (the open-source base of FIKRADO Studio): Meta\'s model, converted to ONNX by that project, with its licence and the notice of the changes. Each link opens in your browser.</string>
     <string name="refine_open">Correct with brushes</string>
     <string name="refine_setup">Set up correcting with brushes</string>
     <string name="refine_title">Correct the cut-out</string>
@@ -2040,9 +2045,9 @@
     <string name="cutout_variant_finest">Finest</string>
     <string name="cutout_variant_finest_tag">Best edges</string>
     <string name="cutout_variant_finest_text">%1$s, %2$s. Hair, fur and thin parts come out whole, and it keeps to the main subject. The slowest of the three, and it needs about 2.5 GB of memory while it works: for phones with 8 GB or more.</string>
-    <string name="cutout_step_download_ours_text">%1$s, from FFmpeg GUI\'s own releases on GitHub: the author\'s model, converted to ONNX by this project, with its licence and the notice of the conversion. The link opens in your browser.</string>
-    <string name="cutout_model_ours_summary">By %1$s. Any subject, on any background, with the finest edges. Converted to ONNX by FFmpeg GUI from the author\'s weights. Licence: %2$s.</string>
-    <string name="models_conversions_title">Models converted by FFmpeg GUI</string>
+    <string name="cutout_step_download_ours_text">%1$s, from the FFmpeg GUI project\'s releases on GitHub (the open-source base of FIKRADO Studio): the author\'s model, converted to ONNX by that project, with its licence and the notice of the conversion. The link opens in your browser.</string>
+    <string name="cutout_model_ours_summary">By %1$s. Any subject, on any background, with the finest edges. Converted to ONNX by the FFmpeg GUI project from the author\'s weights. Licence: %2$s.</string>
+    <string name="models_conversions_title">Models converted by the FFmpeg GUI project</string>
     <string name="models_conversions_summary">%1$s and %2$s: made from the authors\' own weights, nothing trained or changed, built twice to the same bytes, with the licence, the notice of the changes and the provenance next to every file. The record of every model: docs/MODELS.md.</string>
 
     <!-- Old models deleted from the phone (RetiredModels) -->
@@ -2093,9 +2098,9 @@
     <string name="stickers_save_empty">Nothing is left once it is cut: nothing to save</string>
     <string name="stickers_save_failed">The sticker could not be saved</string>
     <string name="settings_sticker_copies">Stickers in the phone\'s gallery too</string>
-    <string name="settings_sticker_copies_on">Every sticker you save is also copied to Pictures/FFmpegGUI/Stickers</string>
+    <string name="settings_sticker_copies_on">Every sticker you save is also copied to Pictures/FIKRADO/Stickers</string>
     <string name="settings_sticker_copies_off">Saved stickers stay in the app only</string>
-    <string name="smart_step_download_files_text">%1$d files, about %2$s in all, from FFmpeg GUI\'s own releases on GitHub: sherpa-onnx\'s files, unchanged, with their licence (CC BY 4.0) and the notice of where they come from. Each link opens in your browser.</string>
+    <string name="smart_step_download_files_text">%1$d files, about %2$s in all, from the FFmpeg GUI project\'s releases on GitHub (the open-source base of FIKRADO Studio): sherpa-onnx\'s files, unchanged, with their licence (CC BY 4.0) and the notice of where they come from. Each link opens in your browser.</string>
     <string name="smart_step_import_files_text">Pick the downloaded files together: %1$s. Every file is checked against its SHA-256.</string>
     <string name="smart_parakeet_files">Its files, as the app checks them</string>
     <string name="smart_parakeet_files_summary">sherpa-onnx\'s int8 conversion, unchanged, from this app\'s release %1$s, with the licence (%2$s) and the notice of where they come from.</string>
@@ -2166,7 +2171,7 @@
     <string name="welcome_status_later">Not set up yet</string>
 
     <string name="welcome_hello_title">Every file, made just right.</string>
-    <string name="welcome_hello_text">The power of FFmpeg, made simple and fun: edit and convert video, sound, photos and SVG drawings, with smart tools that work right here on your phone.</string>
+    <string name="welcome_hello_text">FIKRADO Studio: tell stories with video, sound, photos and SVG drawings, edited in the FIKRADO look, with smart tools that work right here on your phone.</string>
 
     <string name="welcome_makes_kicker">What it does</string>
     <string name="welcome_makes_title">Convert, edit, retouch</string>
@@ -2181,7 +2186,7 @@
     <string name="welcome_photo_looks">Looks and colours</string>
     <string name="welcome_feature_reverse">Backwards, picture and sound</string>
     <string name="welcome_feature_share">Shared files into a project</string>
-    <string name="welcome_feature_commands">Your own FFmpeg commands</string>
+    <string name="welcome_feature_commands">Command Studio for experts</string>
     <string name="welcome_smart_check">AI check</string>
     <string name="welcome_smart_seal">Invisible AudioSeal mark</string>
     <string name="welcome_yours_kicker">Yours</string>
@@ -2191,7 +2196,7 @@
     <string name="welcome_work_text">Where exports go and how they are made, the projects kept for later, and a word when a file is ready.</string>
     <string name="welcome_formats_kicker">Formats</string>
     <string name="welcome_formats_title">Any file in, the right one out</string>
-    <string name="welcome_formats_text">Videos, sounds, pictures, GIFs, SVG, even text from what is said, or your very own FFmpeg command, written with help in the command studio. Tap a format to see what it is good for.</string>
+    <string name="welcome_formats_text">Videos, sounds, pictures, GIFs, SVG, even text from what is said, or your very own command, written with help in the Command Studio. Tap a format to see what it is good for.</string>
 
     <string name="welcome_editor_kicker">Editor</string>
     <string name="welcome_editor_title">A real editor, in your pocket</string>
@@ -2223,7 +2228,7 @@
 
     <string name="welcome_private_kicker">Privacy</string>
     <string name="welcome_private_title">Yours, and only yours</string>
-    <string name="welcome_private_text">FFmpeg GUI has no internet permission at all: it could not go online even if it wanted to.</string>
+    <string name="welcome_private_text">Your videos, pictures and sounds never leave your phone. FIKRADO Studio goes online only for the optional Claude assistant, and then sends only your text.</string>
     <string name="welcome_private_here">Everything happens here</string>
     <string name="welcome_private_here_text">Files are read, edited and written on the phone. Nothing is ever uploaded.</string>
     <string name="welcome_private_storage">Private storage</string>
@@ -2912,15 +2917,15 @@
     <string name="stems_instruments_section">The music\'s instruments</string>
     <string name="stems_instruments_intro">Spleeter\'s five stems split the music Bandit finds into singing, piano, drums, bass and the rest. Only needed for those tracks.</string>
     <string name="stems_instruments_model_title">Instruments\' model, %1$s</string>
-    <string name="stems_step_download_bandit">One file, %1$s, from FFmpeg GUI\'s own releases on GitHub: the authors\' model, converted to ONNX by this project, with its licence (CC BY-SA 4.0) and the notice of the changes. It opens in your browser.</string>
-    <string name="stems_step_download_spleeter">One file, %1$s, from FFmpeg GUI\'s own releases on GitHub: Deezer\'s model, converted to ONNX by this project, with its licence and the notice of the conversion. It opens in your browser.</string>
+    <string name="stems_step_download_bandit">One file, %1$s, from the FFmpeg GUI project\'s releases on GitHub (the open-source base of FIKRADO Studio): the authors\' model, converted to ONNX by that project, with its licence (CC BY-SA 4.0) and the notice of the changes. It opens in your browser.</string>
+    <string name="stems_step_download_spleeter">One file, %1$s, from the FFmpeg GUI project\'s releases on GitHub (the open-source base of FIKRADO Studio): Deezer\'s model, converted to ONNX by that project, with its licence and the notice of the conversion. It opens in your browser.</string>
     <string name="stems_build_int8">Light (int8)</string>
     <string name="stems_build_default">Default</string>
     <string name="stems_build_on_its_way">On its way</string>
     <string name="stems_build_int8_text">The same model with its numbers in 8-bit integers, %1$s: it loads about three times quicker and splits quicker on most phones, and the parts it finds are the same to the ear.</string>
     <string name="stems_build_full">Full precision (float)</string>
     <string name="stems_build_full_text">The model with its numbers as the authors made them, %1$s. Only worth it in two cases: on an older phone without int8 instructions (from before about 2018), where the light build may be no quicker; or when the parts must match the authors\' model to the last bit, to compare or for research.</string>
-    <string name="stems_step_download_bandit_int8">One file, %1$s, from FFmpeg GUI\'s own releases on GitHub: the authors\' model, converted to ONNX and to int8 by this project, with its licence (CC BY-SA 4.0) and the notice of the changes. It opens in your browser.</string>
+    <string name="stems_step_download_bandit_int8">One file, %1$s, from the FFmpeg GUI project\'s releases on GitHub (the open-source base of FIKRADO Studio): the authors\' model, converted to ONNX and to int8 by that project, with its licence (CC BY-SA 4.0) and the notice of the changes. It opens in your browser.</string>
     <string name="stems_problem_not_bandit">That is not Bandit\'s file. Pick the downloaded file: %1$s.</string>
     <string name="stems_problem_not_spleeter">That is not the instruments\' model. Pick the downloaded file: %1$s.</string>
     <string name="stems_instruments_delete_title">Delete the instruments\' model?</string>
@@ -2929,8 +2934,8 @@
     <string name="stems_bandit_release">Where it will be published</string>
     <string name="stems_bandit_summary">By %1$s. Dialogue, music and effects of any sound. Licence of the weights: %2$s (the code: Apache 2.0).</string>
     <string name="stems_spleeter_summary">By %1$s. The singing, piano, drums, bass and the rest of a song. Licence: %2$s.</string>
-    <string name="about_licence_bandit">Bandit v2, by Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife (the model that splits dialogue, music and effects, downloaded by you), converted to ONNX by FFmpeg GUI</string>
-    <string name="about_licence_bandit_int8">Bandit v2 in int8, the same weights made lighter by FFmpeg GUI from its float file (the one the app runs by default)</string>
+    <string name="about_licence_bandit">Bandit v2, by Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife (the model that splits dialogue, music and effects, downloaded by you), converted to ONNX by the FFmpeg GUI project</string>
+    <string name="about_licence_bandit_int8">Bandit v2 in int8, the same weights made lighter by the FFmpeg GUI project from its float file (the one the app runs by default)</string>
     <string name="about_licence_bandit_legal">Bandit v2\'s weights: the licence</string>
     <string name="about_licence_ours_cc_by_sa">Creative Commons Attribution-ShareAlike 4.0, with the attribution and the changes</string>
     <string name="about_licence_cc_by_sa">Creative Commons Attribution-ShareAlike 4.0 International, the legal code</string>

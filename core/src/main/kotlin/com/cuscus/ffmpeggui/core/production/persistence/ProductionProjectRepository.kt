@@ -23,6 +23,12 @@ interface ProductionProjectRepository {
     suspend fun load(projectId: ProjectId): ProductionProject?
     suspend fun loadAll(): List<ProductionProject>
     suspend fun delete(projectId: ProjectId)
+
+    /**
+     * Every project that can be read; each one that cannot is reported to
+     * [onUnreadable] (its file name and why) instead of hiding all the others.
+     */
+    suspend fun loadReadable(onUnreadable: (String, Exception) -> Unit): List<ProductionProject> = loadAll()
 }
 
 /**
@@ -89,6 +95,25 @@ class JsonFileProductionProjectRepository(
                 project
             }
     }
+
+    override suspend fun loadReadable(onUnreadable: (String, Exception) -> Unit): List<ProductionProject> =
+        withContext(Dispatchers.IO) {
+            if (!directory.exists()) return@withContext emptyList()
+            directory.listFiles { file -> file.isFile && file.name.endsWith(FILE_SUFFIX) }.orEmpty()
+                .sortedBy { it.name }
+                .mapNotNull { file ->
+                    try {
+                        decodeFile(file).also { project ->
+                            require(file.name == fileFor(project.id).name) {
+                                "Production-project filename does not match its ID: ${file.name}"
+                            }
+                        }
+                    } catch (failure: Exception) {
+                        onUnreadable(file.name, failure)
+                        null
+                    }
+                }
+        }
 
     override suspend fun delete(projectId: ProjectId) = withContext(Dispatchers.IO) {
         val file = fileFor(projectId)

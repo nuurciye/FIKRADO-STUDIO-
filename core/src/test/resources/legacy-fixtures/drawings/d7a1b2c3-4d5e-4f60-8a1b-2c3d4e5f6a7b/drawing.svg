@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <rect x="0" y="0" width="1080" height="1080" fill="#10172B"/>
+  <circle cx="760" cy="300" r="48" fill="#FF7A18"/>
+  <text x="540" y="620" font-family="Fraunces" font-size="160" fill="#F5EBDD" text-anchor="middle">fikrado</text>
+  <path d="M120 900 C 300 760, 520 1000, 960 860" stroke="#F5EBDD" stroke-width="12" fill="none"/>
+</svg>

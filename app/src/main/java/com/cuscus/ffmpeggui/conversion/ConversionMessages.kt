@@ -29,6 +29,8 @@ class ConversionMessages(private val resources: Resources) {
         FailureReason.STORAGE_FULL -> resources.getString(R.string.error_storage_full)
         FailureReason.AI_MARKS_NO_PLACE -> resources.getString(R.string.error_ai_marks_no_place, failure.detail)
         FailureReason.AI_MARKS_FAILED -> resources.getString(R.string.error_ai_marks_failed)
+        FailureReason.ALREADY_EXPORTING -> resources.getString(R.string.error_already_exporting)
+        FailureReason.QUEUE_FAILED -> resources.getString(R.string.error_queue_failed, failure.detail)
     }
 
     /** Said in the export's log when what a model made before the marks got them now. */
