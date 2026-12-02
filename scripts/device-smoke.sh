@@ -42,8 +42,8 @@ push_app() {
 
 # Taps the element whose text or content description is $1 (exact), from a UI dump.
 tap() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null
+  adb shell uiautomator dump /sdcard/ui.xml > "$OUT/dump.log" 2>&1 < /dev/null
+  adb shell cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null < /dev/null
   local xy
   xy=$(python3 - "$1" "$OUT/ui.xml" <<'PY'
 import re, sys
@@ -62,6 +62,7 @@ for node in re.finditer(r'<node [^>]*>', xml):
 PY
 )
   if [ -n "$xy" ]; then adb shell input tap $xy; sleep 1.5; return 0; fi
+  echo "   (tap '$1': not found; dump: $(tr -d '\r\n' < "$OUT/dump.log" | cut -c1-160); $(grep -o 'text="[^"]\+"' "$OUT/ui.xml" 2>/dev/null | head -12 | tr '\n' ' '))"
   return 1
 }
 screen_has() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null | grep -q "$1"; }
@@ -96,8 +97,11 @@ note "## Legacy projects seeded before the first start"
 ( cd "$HERE/core/src/test/resources/legacy-fixtures" && find projects drawings -type f ) | while read -r f; do
   push_app "$HERE/core/src/test/resources/legacy-fixtures/$f" "files/$f"
 done
-runas sh -c 'cd files && find projects drawings -type f | sort | xargs sha256sum' > "$OUT/originals-before.txt"
-note "Seeded $(wc -l < "$OUT/originals-before.txt") original files (6 editor projects/drawings incl. 2 broken)."
+# One string for adb shell, so the device's shell hands the whole script to run-as' sh.
+hash_originals() { adb shell "run-as $PKG sh -c 'cd files && for f in \$(find projects drawings -type f | sort); do sha256sum \"\$f\"; done'" < /dev/null | tr -d '\r'; }
+hash_canonical() { adb shell "run-as $PKG sh -c 'cd files/production-projects && for f in \$(ls | sort); do sha256sum \"\$f\"; done'" < /dev/null | tr -d '\r'; }
+hash_originals > "$OUT/originals-before.txt"
+note "Seeded $(grep -c . "$OUT/originals-before.txt") original files: 5 editor projects (2 broken) and 1 drawing (svg + name)."
 
 note ""
 note "## Cold start (am start -W, process killed before each)"
@@ -116,10 +120,10 @@ VERIFIED=$(grep -c '"VERIFIED"' "$OUT/journal.json" 2>/dev/null || echo 0)
 FAILEDM=$(grep -c '"FAILED"' "$OUT/journal.json" 2>/dev/null || echo 0)
 check "4 projects migrated and verified (3 editor, 1 drawing), journal says VERIFIED" "[ '$VERIFIED' = 4 ]"
 check "2 broken fixtures recorded as FAILED, not hidden" "[ '$FAILEDM' = 2 ]"
-runas sh -c 'cd files && find projects drawings -type f | sort | xargs sha256sum' > "$OUT/originals-after.txt"
-check "original files byte-for-byte unchanged after migration" "cmp -s '$OUT/originals-before.txt' '$OUT/originals-after.txt'"
-runas sh -c 'cd files/production-projects && sha256sum *' > "$OUT/canonical-1.txt" 2>/dev/null
-check "4 canonical documents written" "[ \$(wc -l < '$OUT/canonical-1.txt') = 4 ]"
+hash_originals > "$OUT/originals-after.txt"
+check "original files byte-for-byte unchanged after migration (7 files hashed)" "[ \$(grep -c . '$OUT/originals-before.txt') = 7 ] && cmp -s '$OUT/originals-before.txt' '$OUT/originals-after.txt'"
+hash_canonical > "$OUT/canonical-1.txt"
+check "4 canonical documents written" "[ \$(grep -c . '$OUT/canonical-1.txt') = 4 ]"
 
 smoke PROJECTS
 if await_smoke PROJECTS 60; then
@@ -131,8 +135,8 @@ if await_smoke PROJECTS 60; then
 else
   fail "PROJECTS smoke did not finish"
 fi
-runas sh -c 'cd files/production-projects && sha256sum *' > "$OUT/canonical-2.txt" 2>/dev/null
-check "canonical documents unchanged by restarts and a second migration run" "cmp -s '$OUT/canonical-1.txt' '$OUT/canonical-2.txt'"
+hash_canonical > "$OUT/canonical-2.txt"
+check "canonical documents unchanged by restarts and a second migration run" "[ -s '$OUT/canonical-1.txt' ] && cmp -s '$OUT/canonical-1.txt' '$OUT/canonical-2.txt'"
 
 note ""
 note "## Navigation, Projects list, workspaces, rotation"
@@ -225,5 +229,9 @@ check "no ANR for the app" "! grep -q 'ANR in $PKG' '$OUT/logcat.txt'"
 grep -E "FikradoSmoke|FikradoMigration|FikradoWorkspace" "$OUT/logcat.txt" > "$OUT/logcat-fikrado.txt" || true
 
 note ""
+note "## Evidence (smoke results)"
+for f in PROJECTS QUEUE LONG AFTER; do echo "--- smoke-$f.json"; head -c 6000 "$OUT/smoke-$f.json" 2>/dev/null; echo; done
+echo "--- originals"; cat "$OUT/originals-before.txt"; echo "--- canonical"; cat "$OUT/canonical-1.txt"
+echo "--- fikrado log"; tail -60 "$OUT/logcat-fikrado.txt" 2>/dev/null
 note "Failed checks: $FAILED"
 exit $([ "$FAILED" = 0 ] && echo 0 || echo 1)
