@@ -201,7 +201,7 @@ class UnifiedRenderQueueTest {
         assertEquals(RenderJobStatus.CANCELLED, q.find(RenderJobId("render"))!!.status)
     }
 
-    @Test(timeout = 20_000) fun anExportInterruptedByTheAppStoppingIsShownAsFailedNotRunning() = scoped { scope ->
+    @Test(timeout = 20_000) fun anExportInterruptedByTheAppStoppingIsShownAsInterruptedNotRunning() = scoped { scope ->
         val dir = Files.createTempDirectory("unified-queue").toFile()
         try {
             val store = JsonFileRenderJobStore(dir)
@@ -213,19 +213,46 @@ class UnifiedRenderQueueTest {
             val q = queue(scope, store = store)
             q.restore()
             val interrupted = q.find(RenderJobId("edit"))!!
-            assertEquals(RenderJobStatus.FAILED, interrupted.status)
+            assertEquals(RenderJobStatus.INTERRUPTED, interrupted.status)
             assertEquals(RenderQueue.INTERRUPTED, interrupted.issues.single().code)
             assertEquals("beach.mp4", interrupted.label)
             assertNull("Its work did not survive the process: it is exported again from the editor", q.retry(RenderJobId("edit")))
             assertEquals(RenderJobStatus.SUCCEEDED, q.find(RenderJobId("done"))!!.status)
             // The interrupted state is durable, and does not block a new export of the same thing.
-            assertEquals(RenderJobStatus.FAILED, store.loadTasks().first { it.jobId.value == "edit" }.status)
+            assertEquals(RenderJobStatus.INTERRUPTED, store.loadTasks().first { it.jobId.value == "edit" }.status)
             q.enqueue(task("again", key = "editor:p:MP4"))
             q.awaitStatus("again", RenderJobStatus.SUCCEEDED)
             assertTrue(store.loadTasks().any { it.jobId.value == "again" && it.status == RenderJobStatus.SUCCEEDED })
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test(timeout = 20_000) fun aRunningJobCanBeInterruptedByATimeLimitAndRetried() = scoped { scope ->
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        var runs = 0
+        val q = queue(scope)
+        q.enqueue(task("long") {
+            runs++
+            if (runs == 1) {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { stopped.complete(Unit) }
+            }
+            RenderExecutionResult(EngineId("editor"), EngineRenderResult(true, "/out/long.mp4"))
+        })
+        withTimeout(10_000) { started.await() }
+        assertTrue(q.interrupt(RenderJobId("long"), "time limit"))
+        withTimeout(10_000) { stopped.await() }
+        val cut = q.find(RenderJobId("long"))!!
+        assertEquals(RenderJobStatus.INTERRUPTED, cut.status)
+        assertEquals("time limit", cut.issues.single().message)
+        assertNull("Never reported as done", cut.outputUri)
+        assertFalse("Only a running job is interrupted", q.interrupt(RenderJobId("long"), "again"))
+        assertFalse("An ended job is not cancelled", q.cancel(RenderJobId("long")))
+        val retry = requireNotNull(q.retry(RenderJobId("long")))
+        assertEquals(RenderJobStatus.SUCCEEDED, q.awaitStatus(retry.jobId.value, RenderJobStatus.SUCCEEDED).status)
+        assertEquals(2, runs)
     }
 
     @Test(timeout = 20_000) fun olderStoredJobsStillReadWithDefaults() = scoped { scope ->

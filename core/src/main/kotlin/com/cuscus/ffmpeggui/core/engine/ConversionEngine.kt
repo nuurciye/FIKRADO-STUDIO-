@@ -73,6 +73,8 @@ class ConversionEngine(
     private val glyphs: GlyphAtlasSource? = null,
     /** Marks a finished file's whole sound when a dub is heard in it (see SoundSeal); without it only the dub carries the mark. */
     private val soundSealer: SoundSeal.SoundSealer? = null,
+    /** Notes the output being written, so one left half-written by a dead process is removed at the next start. */
+    private val inFlight: InFlightOutputs = InFlightOutputs.NONE,
 ) {
 
     /**
@@ -187,6 +189,7 @@ class ConversionEngine(
 
             File(prepared.plan.commandPath).parentFile?.mkdirs()
             if (prepared.plan.packed) packedPlan = prepared.plan else partialOutput = File(prepared.plan.commandPath)
+            partialOutput?.let { inFlight.begin(it.path) }
 
             onEvent(ConversionEvent.StageChanged(ConversionStage.ENCODING))
             val expectedMs = if (job.mode == CommandMode.Generated) request.progressDurationMs() else null
@@ -269,6 +272,8 @@ class ConversionEngine(
                 partialOutput?.delete()
                 packedPlan?.let { discardParts(it, outputDirectory.outputDirectory()) }
             }
+            // Complete, or removed: either way no longer half-written.
+            partialOutput?.let { inFlight.end(it.path) }
         }
     }
 

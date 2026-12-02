@@ -119,10 +119,10 @@ jobs:
       - name: Install ffmpeg (test video)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
 
-      - name: Run the smoke test on an Android 14 emulator (x86_64)
+      - name: Run the smoke test on an Android 15 emulator (x86_64)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           target: google_apis
           profile: pixel_6

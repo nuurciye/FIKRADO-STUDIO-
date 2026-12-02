@@ -104,7 +104,7 @@ class LegacyProjectMigrationTest {
         val art = requireNotNull(docs.project(drawing))
         assertEquals("Bandhig – Ember dot", art.name)
         assertEquals(LegacyProjectKind.DRAWING, art.legacySource!!.kind)
-        assertEquals(originalText(LegacyProjectKind.DRAWING, drawing), art.legacySource.document)
+        assertEquals(originalText(LegacyProjectKind.DRAWING, drawing), art.legacySource?.document)
 
         // Failures are visible, with the reason, and leave no canonical copy behind.
         val journal = docs.migration.value

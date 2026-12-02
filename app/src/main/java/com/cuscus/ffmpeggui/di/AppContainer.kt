@@ -333,6 +333,21 @@ class AppContainer(
         )
     }
 
+    /**
+     * The outputs FFmpeg is writing (Phase F). Made once per process; outputs a previous
+     * process left half-written (it died while FFmpeg wrote them) are removed first, before
+     * this process writes anything, so an incomplete file never appears as an export.
+     */
+    private val inFlightOutputs: com.cuscus.ffmpeggui.core.engine.FileInFlightOutputs by lazy {
+        com.cuscus.ffmpeggui.core.engine.FileInFlightOutputs(java.io.File(appContext.filesDir, "fikrado-queue/in-flight.txt")) {
+            listOfNotNull(appContext.getExternalFilesDir(null), appContext.filesDir, appContext.cacheDir)
+        }.also { outputs ->
+            runCatching { outputs.purgeAbandoned() }
+                .onSuccess { removed -> if (removed.isNotEmpty()) android.util.Log.i("FikradoQueue", "Removed ${removed.size} incomplete output(s) of an interrupted export: $removed") }
+                .onFailure { android.util.Log.w("FikradoQueue", "Could not check for incomplete outputs", it) }
+        }
+    }
+
     /** The conversion engine writing its results into [outputDirectory]. */
     private fun engineInto(outputDirectory: com.cuscus.ffmpeggui.core.engine.OutputDirectoryProvider): ConversionEngine =
         ConversionEngine(
@@ -348,6 +363,7 @@ class AppContainer(
             fonts = fontProvider,
             hdrMaker = AndroidHdrPictureMaker(stillGainMaps),
             glyphs = glyphAtlas,
+            inFlight = inFlightOutputs,
             // A dub's export gets AudioSeal's mark on its whole sound (the models load only then).
             soundSealer = object : com.cuscus.ffmpeggui.core.provenance.SoundSeal.SoundSealer {
                 override suspend fun seal(input: java.io.File, output: java.io.File, onProgress: (Float) -> Unit) =
@@ -361,6 +377,13 @@ class AppContainer(
     // Last in the class: every property above is initialised before the migration starts.
     init {
         com.cuscus.ffmpeggui.svgedit.SvgDrawingStore.documents = projectDocuments
+        // The one export queue keeps the app in the foreground, with its notification, while it works.
+        (exportNotifier as? AndroidExportNotifier)?.attachQueue(
+            jobs = fikradoEngine.jobs,
+            scope = workspaceScope,
+            cancel = { id -> workspaceScope.launch { fikradoEngine.cancel(id) } },
+            interrupt = { id, reason -> workspaceScope.launch { fikradoEngine.interrupt(id, reason) } },
+        )
         // Older project documents become canonical at every start (only what is not migrated yet:
         // the migration is idempotent). Until it is done they open from their originals.
         workspaceScope.launch(kotlinx.coroutines.Dispatchers.IO) {

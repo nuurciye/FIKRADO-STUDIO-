@@ -245,25 +245,125 @@ note "- peak CPU sample during exports: $(sort -k2 -n -r "$OUT/cpu-during-export
 adb shell dumpsys thermalservice 2>/dev/null | grep -iE "status|Temperature\{" | head -5 > "$OUT/thermal.txt"
 
 note ""
+note "## Background rendering with the export queue's foreground service (Phase F)"
+fgs_line() { adb shell dumpsys activity services "$PKG/com.cuscus.ffmpeggui.export.ExportService" < /dev/null 2>/dev/null | tr -d '\r'; }
+status_json() { smoke STATUS; await_smoke STATUS 30; }
+smoke START_BG
+if await_smoke START_BG 300; then
+  BG_JOB=$(json START_BG 'd["job"]'); BG_PID=$(json START_BG 'd["pid"]')
+  sleep 2
+  fgs_line > "$OUT/fgs-running.txt"
+  check "a production render holds a foreground service" "grep -q 'isForeground=true' '$OUT/fgs-running.txt'"
+  # Android 15+: media processing (0x2000); before: data sync (0x1).
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 35 ]; then
+    check "the foreground service type is media processing" "grep -qiE 'mediaProcessing|=0x0*2000' '$OUT/fgs-running.txt'"
+  else
+    check "the foreground service type is data sync (before Android 15)" "grep -qiE 'dataSync|=0x0*1\b' '$OUT/fgs-running.txt'"
+  fi
+  note "   $(grep -oE 'foregroundServiceType=[^ ]*|isForeground=[a-z]*' "$OUT/fgs-running.txt" | sort -u | tr '\n' ' ')"
+  adb shell dumpsys notification --noredact < /dev/null > "$OUT/notifications-running.txt" 2>/dev/null
+  check "an ongoing export notification is shown" "grep -A30 'pkg=$PKG' '$OUT/notifications-running.txt' | grep -q 'export_progress'"
+  # Move through the app while it renders.
+  adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
+  for t in Library Projects Studio; do tap "$t" > /dev/null || true; done
+  status_json
+  check "navigating the app does not disturb the render" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$BG_JOB\"][0]')\" = RUNNING ]"
+  # Home, then the screen off (locked), until the render ends.
+  adb shell input keyevent HOME; sleep 1
+  adb shell input keyevent KEYCODE_SLEEP
+  BG_END=""
+  for i in $(seq 1 60); do
+    sleep 10
+    status_json || continue
+    st=$(json STATUS '[j["status"] for j in d["jobs"] if j["id"]=="'"$BG_JOB"'"][0]')
+    [ "$st" != RUNNING ] && [ "$st" != QUEUED ] && { BG_END=$st; break; }
+  done
+  BG_PID2=$(json STATUS 'd["pid"]')
+  adb shell input keyevent KEYCODE_WAKEUP; sleep 1; adb shell wm dismiss-keyguard < /dev/null > /dev/null 2>&1; adb shell input keyevent 82
+  check "the render finished in the background with the screen off" "[ '$BG_END' = SUCCEEDED ]"
+  check "the same process all along (not killed and restarted)" "[ -n '$BG_PID2' ] && [ '$BG_PID' = '$BG_PID2' ]"
+  sleep 4
+  fgs_line > "$OUT/fgs-idle.txt"
+  check "the foreground service is let go once the queue is empty" "! grep -q 'isForeground=true' '$OUT/fgs-idle.txt'"
+else
+  fail "START_BG did not start"
+fi
+
+note ""
+note "## Cancel from the notification"
+smoke START_NOTIFY
+if await_smoke START_NOTIFY 300; then
+  NJ=$(json START_NOTIFY 'd["job"]')
+  adb shell cmd statusbar expand-notifications < /dev/null; sleep 2
+  if ! tap "Cancel"; then
+    # Collapsed: expand the export's notification, then cancel.
+    dump_ui; xy=$(python3 - "$OUT/ui.xml" <<'PY'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8", errors="ignore").read()
+for n in re.finditer(r'<node [^>]*>', xml):
+    t = re.search(r' text="([^"]*)"', n.group(0))
+    if t and t.group(1).startswith("Exporting"):
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n.group(0)); x1,y1,x2,y2 = map(int, b.groups()); print((x1+x2)//2, (y1+y2)//2); break
+PY
+)
+    [ -n "$xy" ] && set -- $xy && adb shell input swipe "$1" "$2" "$1" $(( $2 + 400 )) 300 && sleep 1
+    tap "Cancel"
+  fi
+  shot "10-notification"
+  adb shell cmd statusbar collapse < /dev/null
+  sleep 3
+  status_json
+  check "the render was cancelled from its notification" "[ \"\$(json STATUS '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
+else
+  fail "START_NOTIFY did not start"
+fi
+
+note ""
 note "## Process killed during a render, then restarted"
 smoke LONG
 if await_smoke LONG 300; then
+  HALF=$(json LONG '"|".join(d["inFlight"])')
+  note "- being written when killed: ${HALF:-none}"
   KPID=$(pid)
   runas kill -9 "$KPID"; sleep 3
   check "process killed while the render ran" "[ -z \"\$(pid)\" ] || [ \"\$(pid)\" != '$KPID' ]"
+  adb logcat -c
   adb shell am start -W -n "$PKG/$ACTIVITY" > "$OUT/start-after-kill.txt" 2>&1
   sleep 3
-  smoke AFTER
+  runas rm -f files/smoke/AFTER.json > /dev/null 2>&1
+  adb shell am broadcast -n "$PKG/$RECEIVER" --es action AFTER --es inFlight "$HALF" > /dev/null
   if await_smoke AFTER 900; then
-    check "interrupted editor export restored as FAILED/interrupted (not running)" "json AFTER '[r[\"status\"]+\"|\"+\",\".join(r[\"issues\"]) for r in d[\"restored\"] if r[\"kind\"]==\"EDITOR_EXPORT\" and r[\"attempt\"]==1]' | grep -q 'FAILED|interrupted'"
-    check "interrupted production render re-queued and finished after restart" "[ \"\$(json AFTER 'd[\"longAfterRestart\"][\"status\"]')\" = SUCCEEDED ]"
-    note "- 60 s render after restart: $(json AFTER 'd["longAfterRestart"]["ms"]') ms, $(json AFTER 'd["longAfterRestart"]["bytes"]') bytes"
+    check "the interrupted render is INTERRUPTED (not resumed, not shown as done)" "[ \"\$(json AFTER 'd[\"longStatusAfterRestart\"]')\" = INTERRUPTED ]"
+    check "the interrupted editor export is INTERRUPTED" "[ \"\$(json AFTER 'd[\"editorAfterRestart\"][\"status\"]')\" = INTERRUPTED ]"
+    check "the half-written output was removed at restart" "[ -n '$HALF' ] && [ \"\$(json AFTER 'len(d[\"halfWrittenStillThere\"])')\" = 0 ]"
+    check "retry rendered it again from the beginning and it succeeded" "[ \"\$(json AFTER '(d[\"retried\"][\"status\"], d[\"retried\"][\"bytes\"] > 0, d[\"retried\"][\"attempt\"])')\" = \"('SUCCEEDED', True, 2)\" ]"
+    check "an interrupted editor export is not retried from the queue (its work died with the process)" "[ \"\$(json AFTER 'd[\"editorRetry\"]')\" = None ]"
+    note "- 60 s render, retried after restart: $(json AFTER 'd["retried"]["ms"]') ms, $(json AFTER 'd["retried"]["bytes"]') bytes"
+    adb logcat -d < /dev/null | grep "FikradoQueue" | head -3 >> "$SUMMARY"
   else
     fail "AFTER smoke did not finish"
   fi
 else
   fail "LONG smoke did not start"
 fi
+
+note ""
+note "## APK contents (size investigation)"
+python3 - "$APK" <<'PY' | tee -a "$SUMMARY"
+import sys, zipfile, collections
+z = zipfile.ZipFile(sys.argv[1]); groups = collections.Counter(); total = 0
+for i in z.infolist():
+    n = i.filename
+    key = ("lib/" + n.split("/")[1]) if n.startswith("lib/") else ("assets/" + n.split("/")[1] if n.startswith("assets/") and n.count("/") > 1 else (n.split("/")[0] if "/" in n else ("dex" if n.endswith(".dex") else "other")))
+    groups[key] += i.compress_size; total += i.compress_size
+for k, v in groups.most_common(12):
+    print(f"- {k}: {v/1e6:.1f} MB ({100*v/total:.0f}%)")
+libs = collections.Counter()
+for i in z.infolist():
+    if i.filename.startswith("lib/"):
+        libs[i.filename.split("/")[-1]] += i.compress_size
+print("- largest native libraries (both ABIs): " + ", ".join(f"{k} {v/1e6:.1f} MB" for k, v in libs.most_common(6)))
+PY
 
 note ""
 note "## Crashes and ANRs"

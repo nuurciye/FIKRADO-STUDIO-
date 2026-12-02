@@ -74,6 +74,9 @@ interface FikradoEngine {
      */
     suspend fun retry(jobId: RenderJobId): RenderJobSnapshot?
 
+    /** Stops running job [jobId] that cannot go on (a time limit): INTERRUPTED with [reason], retryable. */
+    suspend fun interrupt(jobId: RenderJobId, reason: String): Boolean
+
     /** Forgets a finished render's stored record (its file stays where it was saved). */
     suspend fun forget(jobId: RenderJobId)
 
@@ -141,6 +144,8 @@ class DefaultFikradoEngine(
 
     override suspend fun cancel(jobId: RenderJobId): Boolean = queue.cancel(jobId)
 
+    override suspend fun interrupt(jobId: RenderJobId, reason: String): Boolean = queue.interrupt(jobId, reason)
+
     override suspend fun retry(jobId: RenderJobId): RenderJobSnapshot? {
         restored.await()
         return try {
@@ -164,10 +169,17 @@ class DefaultFikradoEngine(
         val jobId = RenderJobId(UUID.randomUUID().toString())
         val outcome = CompletableDeferred<ConversionOutcome>()
         val task = QueueTask(jobId, EDITOR_ENGINE_ID, label, dedupeKey ?: "editor-job:${job.hashCode()}") { onProgress ->
+            var fraction = 0f
+            var stage: String? = null
             val result = try {
                 backend.run(job) { event ->
+                    // The queue's record carries the stage too, for the notification and the queue list.
                     if (event is ConversionEvent.Progress && event.fraction.isFinite()) {
-                        onProgress(EngineProgress(event.fraction.coerceIn(0f, 1f)))
+                        fraction = event.fraction.coerceIn(0f, 1f)
+                        onProgress(EngineProgress(fraction, stage))
+                    } else if (event is ConversionEvent.StageChanged) {
+                        stage = event.stage.name
+                        onProgress(EngineProgress(fraction, stage))
                     }
                     onEvent(event)
                 }

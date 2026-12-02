@@ -96,6 +96,7 @@ class ConversionEngineTest {
         fonts: com.cuscus.ffmpeggui.core.command.FontProvider? = null,
         hdrMaker: HdrPictureMaker? = null,
         glyphs: GlyphAtlasSource? = null,
+        inFlight: InFlightOutputs = InFlightOutputs.NONE,
     ) = ConversionEngine(
         commandBuilder = CommandBuilder { "/fonts/font.ttf" },
         manualResolver = ManualCommandResolver(),
@@ -110,6 +111,7 @@ class ConversionEngineTest {
         fonts = fonts,
         hdrMaker = hdrMaker,
         glyphs = glyphs,
+        inFlight = inFlight,
     )
 
     /** A JPG-shaped file: the segments Ultra HDR looks at, then [body]. */
@@ -353,6 +355,79 @@ class ConversionEngineTest {
             assertTrue(stager.closed)
             assertFalse(File(outputDir, "clip_99.mp4").exists())
         }
+    }
+
+    /** Phase F: the output being written is noted while FFmpeg writes it, and forgotten after. */
+    private class RecordingInFlight : InFlightOutputs {
+        val begun = mutableListOf<String>()
+        val ended = mutableListOf<String>()
+        val open = mutableSetOf<String>()
+        override fun begin(path: String) { begun += path; open += path }
+        override fun end(path: String) { ended += path; open -= path }
+    }
+
+    @Test
+    fun `the output is noted as in flight only while FFmpeg writes it`() = runBlocking {
+        val outputDir = temp.newFolder("out")
+        val noted = RecordingInFlight()
+        var seenWhileWriting = emptySet<String>()
+        val executor = object : FfmpegExecutor {
+            override suspend fun execute(command: FfmpegCommand, onLog: (String) -> Unit): ExecutionResult {
+                seenWhileWriting = noted.open.toSet()
+                File(command.arguments.last()).writeText("video")
+                return ExecutionResult.Success
+            }
+        }
+        val outcome = engine(executor, FakeStager(), outputDir, inFlight = noted).run(ConversionJob(request, MediaSources(listOf(main))))
+        val output = File(outputDir, "clip_99.mp4").path
+        assertEquals(output, (outcome as ConversionOutcome.Success).outputPath)
+        assertEquals(setOf(output), seenWhileWriting)
+        assertTrue(noted.open.isEmpty())
+        assertEquals(listOf(output), noted.ended)
+    }
+
+    @Test
+    fun `a failed or cancelled output is forgotten once removed`() = runBlocking {
+        val failed = RecordingInFlight()
+        engine(FakeExecutor(ExecutionResult.Failed(1)), FakeStager(), temp.newFolder("out1"), inFlight = failed)
+            .run(ConversionJob(request, MediaSources(listOf(main))))
+        assertEquals(1, failed.begun.size)
+        assertTrue(failed.open.isEmpty())
+
+        val cancelled = RecordingInFlight()
+        runCatching {
+            engine(FakeExecutor().apply { throwOnExecute = CancellationException("stop") }, FakeStager(), temp.newFolder("out2"), inFlight = cancelled)
+                .run(ConversionJob(request, MediaSources(listOf(main))))
+        }
+        assertEquals(1, cancelled.begun.size)
+        assertTrue(cancelled.open.isEmpty())
+    }
+
+    @Test
+    fun `outputs left half-written by a dead process are removed at the next start, only inside the app's folders`() {
+        val appDir = temp.newFolder("app")
+        val outside = temp.newFolder("elsewhere")
+        val half = File(appDir, "out/clip_1.mp4").apply { parentFile.mkdirs(); writeText("half") }
+        val notOurs = File(outside, "keep.mp4").apply { writeText("user file") }
+        val complete = File(appDir, "out/done.mp4").apply { writeText("whole") }
+        val list = File(appDir, "queue/in-flight.txt")
+
+        // The process that died: it noted two outputs and finished one of them.
+        val before = FileInFlightOutputs(list) { listOf(appDir) }
+        before.begin(half.path)
+        before.begin(notOurs.path)
+        before.begin(complete.path)
+        before.end(complete.path)
+
+        // The next process: the list survives on disk.
+        val after = FileInFlightOutputs(list) { listOf(appDir) }
+        assertEquals(listOf(half.path, notOurs.path), after.current())
+        assertEquals(listOf(half.path), after.purgeAbandoned())
+        assertFalse(half.exists())
+        assertTrue("A path outside the app's folders is never deleted", notOurs.exists())
+        assertTrue(complete.exists())
+        assertTrue(after.current().isEmpty())
+        assertTrue(FileInFlightOutputs(list) { listOf(appDir) }.current().isEmpty())
     }
 
     private fun zipEntries(file: File): List<Pair<String, String>> = ZipFile(file).use { zip ->
