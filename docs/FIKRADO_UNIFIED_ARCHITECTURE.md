@@ -384,7 +384,7 @@ failing save; the Render workspace renders exactly what the others made), app co
 4 GB):** the debug APK is installed; legacy fixtures in their real on-disk format are seeded before the first start;
 the app is then driven over adb (UI taps from accessibility dumps) and through a debug-only harness
 (`app/src/debug/.../smoke/DeviceSmokeReceiver.kt`, not in release builds) that calls the real app objects.
-50 checks, all passing in the final run, among them:
+48 checks, all passing in the final run, among them:
 
 - migration on the device: 4 verified, 2 broken originals reported as FAILED; the 7 original files byte-for-byte
   unchanged (SHA-256 before/after); canonical documents unchanged by 3 restarts and a second run; migrated editor
