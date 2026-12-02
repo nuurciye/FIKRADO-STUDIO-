@@ -70,12 +70,24 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
                     "STATUS" -> status(app, result)
                     // Sends the notification's own Cancel action (the same PendingIntent its button sends).
                     "NOTIFY_CANCEL" -> {
+                        val engine = app.container.fikradoEngine
                         val sentAt = SystemClock.elapsedRealtime()
                         com.cuscus.ffmpeggui.export.ExportService.cancelIntent(app).send()
                         // The service gets the action on the main thread; under a full CPU that can take a moment.
-                        val ended = withTimeout(20_000) {
-                            app.container.fikradoEngine.jobs.first { jobs -> jobs.none { it.status == RenderJobStatus.RUNNING } }
+                        val viaIntent = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                            engine.jobs.first { jobs -> jobs.none { it.status == RenderJobStatus.RUNNING } }
                         }
+                        result.put("viaPendingIntent", viaIntent != null).put("cancelTookMs", SystemClock.elapsedRealtime() - sentAt)
+                        if (viaIntent == null) {
+                            // Diagnosis: the notifier's own cancel, as the service calls it.
+                            (app.container.exportNotifier as com.cuscus.ffmpeggui.export.AndroidExportNotifier).cancelRequested()
+                            val direct = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                                engine.jobs.first { jobs -> jobs.none { it.status == RenderJobStatus.RUNNING } }
+                            }
+                            result.put("viaNotifier", direct != null)
+                        }
+                        status(app, result)
+                    }
                         result.put("cancelTookMs", SystemClock.elapsedRealtime() - sentAt).put("endedJobs", ended.size)
                         status(app, result)
                     }

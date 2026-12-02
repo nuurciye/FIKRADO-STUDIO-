@@ -203,6 +203,7 @@ class AndroidExportNotifier(
     /** The cancel button was touched: the queue's running job, else the editor's work before it. */
     internal fun cancelRequested() {
         val running = queueRunning
+        Log.i(TAG, "Cancel requested: ${running?.let { "queue job ${it.jobId.value}" } ?: if (onCancel != null) "the editor's export" else "nothing running"}")
         if (running != null) queueCancel?.invoke(running.jobId) else onCancel?.invoke()
     }
 

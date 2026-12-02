@@ -27,6 +27,7 @@ class ExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
+            android.util.Log.i("ExportService", "Cancel from the notification (notifier ${if (notifier == null) "missing" else "found"})")
             notifier?.cancelRequested()
             return START_NOT_STICKY
         }

@@ -328,7 +328,8 @@ PY
     note "   (Cancel button not reachable in the shade on this emulator: sending the notification's Cancel action)"
     smoke NOTIFY_CANCEL; await_smoke NOTIFY_CANCEL 30
     check "the render was cancelled by the notification's Cancel action" "[ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
-    note "   cancel took $(json NOTIFY_CANCEL 'd.get("cancelTookMs")') ms from the action to the job's end"
+    note "   via the PendingIntent: $(json NOTIFY_CANCEL 'd.get("viaPendingIntent")') in $(json NOTIFY_CANCEL 'd.get("cancelTookMs")') ms; via the notifier directly: $(json NOTIFY_CANCEL 'd.get("viaNotifier")')"
+    adb logcat -d < /dev/null | grep -iE "ExportService|ExportNotifier|BackgroundServiceStart|startService.*ffmpeggui|Background start not allowed" | tail -8 | sed 's/^/   /' | tee -a "$SUMMARY"
   fi
   sleep 3
   fgs_line > "$OUT/fgs-after-cancel.txt"
