@@ -88,9 +88,6 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
                         }
                         status(app, result)
                     }
-                        result.put("cancelTookMs", SystemClock.elapsedRealtime() - sentAt).put("endedJobs", ended.size)
-                        status(app, result)
-                    }
                 }
                 result.put("ok", true)
             } catch (e: Throwable) {
