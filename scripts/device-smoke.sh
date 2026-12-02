@@ -81,8 +81,14 @@ clear_system_dialogs() {
 }
 # Taps the element whose text or content description is $1 (exact).
 tap() {
-  clear_system_dialogs
-  local xy; xy=$(find_xy "$1")
+  local xy="" attempt
+  # A dump taken during a screen transition can be empty ("null root node"): try again a few times.
+  for attempt in 1 2 3 4; do
+    clear_system_dialogs
+    xy=$(find_xy "$1")
+    [ -n "$xy" ] && break
+    sleep 1.5
+  done
   if [ -n "$xy" ]; then adb shell input tap $xy; sleep 1.5; return 0; fi
   echo "   (tap '$1': not found; dump: $(tr -d '\r\n' < "$OUT/dump.log" | cut -c1-120); $(grep -o 'text="[^"]\+"' "$OUT/ui.xml" 2>/dev/null | head -12 | tr '\n' ' '))"
   return 1
