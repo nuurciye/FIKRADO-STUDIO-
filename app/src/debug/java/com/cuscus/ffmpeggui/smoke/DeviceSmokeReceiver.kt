@@ -67,12 +67,13 @@ class DeviceSmokeReceiver : BroadcastReceiver() {
                     "AFTER" -> after(app, result, intent.getStringExtra("inFlight").orEmpty().split('|').filter { it.isNotBlank() })
                     "START_BG" -> start(app, result, "background")
                     "START_NOTIFY" -> start(app, result, "notify")
+                    "START_LATE" -> start(app, result, "late")
                     "STATUS" -> status(app, result)
                     // Sends the notification's own Cancel action (the same PendingIntent its button sends).
                     "NOTIFY_CANCEL" -> {
                         val engine = app.container.fikradoEngine
                         val sentAt = SystemClock.elapsedRealtime()
-                        com.cuscus.ffmpeggui.export.ExportService.cancelIntent(app).send()
+                        com.cuscus.ffmpeggui.export.ExportCancelReceiver.intent(app).send()
                         // The service gets the action on the main thread; under a full CPU that can take a moment.
                         val viaIntent = kotlinx.coroutines.withTimeoutOrNull(10_000) {
                             engine.jobs.first { jobs -> jobs.none { it.status == RenderJobStatus.RUNNING } }

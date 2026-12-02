@@ -297,9 +297,35 @@ else
 fi
 
 note ""
+note "## A job that begins while the app is in the background"
+adb shell input keyevent HOME; sleep 2
+smoke START_LATE
+if await_smoke START_LATE 300; then
+  LJ=$(json START_LATE 'd["job"]')
+  sleep 2
+  fgs_line > "$OUT/fgs-late-bg.txt"
+  if grep -q 'isForeground=true' "$OUT/fgs-late-bg.txt"; then note "   (Android allowed the foreground service from the background here)"; else note "   Android refused the foreground service while the app was in the background (expected on Android 12+): plain notification, job running"; fi
+  adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 4
+  fgs_line > "$OUT/fgs-late-fg.txt"
+  check "back on screen, the running job gets its foreground service" "grep -q 'isForeground=true' '$OUT/fgs-late-fg.txt'"
+  adb shell input keyevent HOME; sleep 2
+  smoke NOTIFY_CANCEL; await_smoke NOTIFY_CANCEL 40
+  check "cancelled from the notification's Cancel action" "[ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$LJ\"][0]')\" = CANCELLED ]"
+else
+  fail "START_LATE did not start"
+fi
+
+note ""
 note "## Cancel from the notification"
+# Started from the app on screen, as a user does (a job begun in the background gets no foreground
+# service until the app is back on screen: Android's rule, seen on this emulator).
+adb shell am start -n "$PKG/$ACTIVITY" > /dev/null; sleep 2
 smoke START_NOTIFY
 if await_smoke START_NOTIFY 300; then
+  sleep 2
+  fgs_line > "$OUT/fgs-notify.txt"
+  check "the render started from the app holds the foreground service" "grep -q 'isForeground=true' '$OUT/fgs-notify.txt'"
+  adb shell input keyevent HOME; sleep 2
   NJ=$(json START_NOTIFY 'd["job"]')
   adb shell cmd statusbar expand-notifications < /dev/null; sleep 2
   if ! tap "Cancel"; then
@@ -327,7 +353,7 @@ PY
     # state"): the Cancel action is then sent as the button sends it, its own PendingIntent.
     note "   (Cancel button not reachable in the shade on this emulator: sending the notification's Cancel action)"
     smoke NOTIFY_CANCEL; await_smoke NOTIFY_CANCEL 30
-    check "the render was cancelled by the notification's Cancel action" "[ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
+    check "the render was cancelled by the notification's Cancel action, with the app in the background" "[ \"\$(json NOTIFY_CANCEL 'd[\"viaPendingIntent\"]')\" = True ] && [ \"\$(json NOTIFY_CANCEL '[j[\"status\"] for j in d[\"jobs\"] if j[\"id\"]==\"$NJ\"][0]')\" = CANCELLED ]"
     note "   via the PendingIntent: $(json NOTIFY_CANCEL 'd.get("viaPendingIntent")') in $(json NOTIFY_CANCEL 'd.get("cancelTookMs")') ms; via the notifier directly: $(json NOTIFY_CANCEL 'd.get("viaNotifier")')"
     adb logcat -d < /dev/null | grep -iE "ExportService|ExportNotifier|BackgroundServiceStart|startService.*ffmpeggui|Background start not allowed" | tail -8 | sed 's/^/   /' | tee -a "$SUMMARY"
   fi

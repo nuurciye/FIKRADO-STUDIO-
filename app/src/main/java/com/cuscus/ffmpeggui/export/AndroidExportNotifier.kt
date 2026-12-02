@@ -75,6 +75,9 @@ class AndroidExportNotifier(
 
     /** Whether the service was asked to hold the foreground (and not let go since). */
     private var serviceWanted = false
+
+    /** Android refused the foreground (the app was in the background when work began): tried again when it is back on screen. */
+    @Volatile private var foregroundRefused = false
     private val serviceLock = Any()
 
     /**
@@ -123,6 +126,25 @@ class AndroidExportNotifier(
         sync(force = true)
     }
 
+    private fun startService() {
+        ExportService.expectStart()
+        try {
+            app.startForegroundService(Intent(app, ExportService::class.java))
+            foregroundRefused = false
+        } catch (e: RuntimeException) {
+            // Not allowed now (the app is in the background): a plain notification, and the
+            // foreground is asked for again as soon as the app is back on screen.
+            Log.w(TAG, "Export service not started: ${e.message}")
+            foregroundRefused = true
+            post(force = true)
+        }
+    }
+
+    /** The app is on screen again: work that had to start without the foreground gets it now. */
+    fun appVisible() {
+        if (foregroundRefused && (progress != null || queueActive > 0)) startService()
+    }
+
     /**
      * Holds the foreground while the editor or the queue has work, lets it go when
      * neither has, and shows what runs now.
@@ -140,16 +162,10 @@ class AndroidExportNotifier(
             start -> {
                 ensureChannels()
                 // The service shows the notification as its own and keeps the app alive meanwhile.
-                ExportService.expectStart()
-                try {
-                    app.startForegroundService(Intent(app, ExportService::class.java))
-                } catch (e: RuntimeException) {
-                    // Not allowed to start now (the app is in the background): a plain notification then.
-                    Log.w(TAG, "Export service not started: ${e.message}")
-                    post(force = true)
-                }
+                startService()
             }
             stop -> {
+                foregroundRefused = false
                 ExportService.stop(app)
                 manager.cancel(PROGRESS_ID)
             }
@@ -307,7 +323,7 @@ class AndroidExportNotifier(
                 text = stage,
                 fraction = current.fraction,
                 endsAtMs = endsAt(current),
-                cancel = ExportService.cancelIntent(app),
+                cancel = ExportCancelReceiver.intent(app),
                 cancelLabel = app.getString(R.string.export_action_cancel),
                 open = LiveProgress.openApp(app),
                 promote = liveUpdates(),
